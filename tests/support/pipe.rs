@@ -340,6 +340,25 @@ fn bdd08_delayed_reply_after_reconnect() {
     h.wait(|h| matches!(h.c.ownership, MuteOwnership::Owned { .. }))
 }
 #[test]
+fn pending_authorize_keeps_auth_busy_for_120_seconds() {
+    let mut h = Harness::new(json!({"mute":false,"deaf":false}));
+    assert!(!h.rpc.auth_busy());
+    h.rpc.reset(2, true);
+    let (mut f, p) = pair();
+    h.rpc.attach(p, 3).unwrap();
+    read(&mut f, 0);
+    h.f = f;
+    h.send(json!({"cmd":"DISPATCH","evt":"READY"}));
+    h.request("AUTHORIZE");
+    assert!(!h.rpc.auth.busy());
+    assert!(h.rpc.poll(120004, h.c.epoch, false).is_ok());
+    assert!(h.rpc.authorizing() && h.rpc.auth_busy());
+    assert!(h.rpc.poll(120005, h.c.epoch, false).is_err());
+    h.rpc.reset(120005, false);
+    assert!(!h.rpc.authorizing() && !h.rpc.auth_busy());
+}
+
+#[test]
 fn bdd11_during_pkce() {
     let mut h = Harness::new(json!({"mute":false,"deaf":false}));
     h.rpc.reset(2, true);

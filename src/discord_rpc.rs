@@ -97,6 +97,14 @@ impl Rpc {
     pub fn probe(&mut self, output: impl FnMut(String) + Send + 'static) {
         self.probe.output = Some(Box::new(output));
     }
+    pub fn authorizing(&self) -> bool {
+        self.pending
+            .values()
+            .any(|(c, _, _)| matches!(c, Command::Authorize(..)))
+    }
+    pub fn auth_busy(&self) -> bool {
+        self.auth.busy() || self.authorizing()
+    }
     pub fn connected(&self) -> bool {
         self.pipe.is_some()
     }
