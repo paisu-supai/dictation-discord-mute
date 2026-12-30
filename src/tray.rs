@@ -132,7 +132,11 @@ pub fn status(status: Status, paused: bool, warning: bool, authorizing: bool, lo
     };
 }
 pub fn send(m: Menu) {
+    let exiting = matches!(m, Menu::Exit);
     let _ = TX.get().unwrap().send(m);
+    if exiting {
+        settings_ui::shutdown();
+    }
 }
 pub fn tr(ja: &'static str, en: &'static str) -> &'static str {
     match system_lang() {
@@ -219,7 +223,10 @@ fn popup(hwnd: HWND) {
         {
             let flags = if id == 0
                 || (matches!(id, 3 | 5) && state.apply.pending())
-                || (id == 5 && state.login_pending)
+                || (id == 5
+                    && (state.login_pending
+                        || state.recovery.is_some()
+                        || state.status == Status::Setup))
             {
                 MF_GRAYED
             } else {
@@ -290,7 +297,6 @@ pub fn end_session(wp: usize) {
     }
     let deadline = Instant::now() + Duration::from_millis(4500);
     send(Menu::Exit);
-    settings_ui::stop_probe();
     while !FINISHED.load(Ordering::Acquire) && Instant::now() < deadline {
         thread::sleep(
             deadline
@@ -367,8 +373,8 @@ pub fn start(
         }
         let mut last = None;
         let mut msg = MSG::default();
-        while !FINISHED.load(std::sync::atomic::Ordering::Acquire) {
-            if INVALID.swap(false, std::sync::atomic::Ordering::AcqRel) {
+        while !FINISHED.load(Ordering::Acquire) {
+            if INVALID.swap(false, Ordering::AcqRel) {
                 let mut data = NOTIFYICONDATAW {
                     cbSize: size_of::<NOTIFYICONDATAW>() as u32,
                     hWnd: hwnd,

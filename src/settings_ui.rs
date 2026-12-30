@@ -79,9 +79,9 @@ pub fn close() {
 pub fn reap() {
     RETIRED.with_borrow_mut(|workers| workers.retain_mut(|p| !p.try_reap()));
 }
-pub fn stop_probe() {
+pub fn shutdown() {
     if let Some(ui) = lookup(hwnd()) {
-        ui.stop();
+        ui.shutdown();
     }
 }
 
@@ -863,6 +863,9 @@ impl Ui {
             return;
         }
         self.enable(DETECT, false);
+        if self.destroying.get() {
+            return;
+        }
         let Ok(probe) = LiveProbe::start() else {
             self.enable(DETECT, true);
             self.alert(system_lang().text(Text::ProbeFailed));
@@ -1045,6 +1048,16 @@ mod tests {
             let weak = Rc::downgrade(&ui);
             assert!(ui.checked(WASAPI) && ui.checked(RPC));
             assert_eq!(ui.send(KEY, CB_GETCOUNT, 0, 0), 24);
+            ui.send(SONIOX, BM_CLICK, 0, 0);
+            assert!(ui.checked(SONIOX) && !ui.checked(WASAPI));
+            ui.send(KEY_MODE, BM_CLICK, 0, 0);
+            assert!(ui.checked(KEY_MODE) && !ui.checked(RPC) && ui.checked(SONIOX));
+            unsafe {
+                use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
+                assert_eq!(IsWindowEnabled(ui.item(DETECT)), 0);
+                assert_ne!(IsWindowEnabled(ui.item(LOG)), 0);
+                assert_ne!(IsWindowEnabled(ui.item(KEY)), 0);
+            }
             ui.layout(144, None);
             assert!(!ui.font.get().is_null());
             drop(ui);
