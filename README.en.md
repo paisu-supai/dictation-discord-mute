@@ -64,9 +64,11 @@ Closing Settings leaves the tray app running. Double-click the tray icon or righ
 
 ### Others hear the first syllable
 
-Detecting dictation and applying the mute through Discord RPC can take tens of milliseconds. Mute manually before saying anything private.
+In a live Discord call using WASAPI for detection and RPC for mute control, Discord muted the mic 46.3 ms after dictation started and unmuted it 115.8 ms after dictation stopped. The latter includes the default 100 ms unmute delay.
 
-In one measurement, WASAPI took 18.7 ms to detect the start of dictation and 20.6 ms to detect the stop. An earlier version that monitored the Soniox log took 21.3 ms to change the mute state in Discord. We haven't measured the total time from the start of dictation to the mute change in a live Discord call with WASAPI.
+Timing varies with your setup and the load on Discord. Mute manually before saying anything private.
+
+Measured separately, WASAPI detection alone took 18.7 ms at the start of dictation and 20.6 ms at the end. An earlier version that monitored the Soniox log took 21.3 ms to change the mute state in Discord.
 
 ### The status stays on "Waiting for Discord"
 
