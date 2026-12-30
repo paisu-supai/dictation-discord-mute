@@ -1,5 +1,11 @@
-use crate::autostart;
+use crate::settings_ui;
+use dictation_discord_mute::i18n::{Lang, Text, copy_utf16_bounded, system_lang};
 use dictation_discord_mute::{logging::Status, wide};
+use std::{
+    path::PathBuf,
+    sync::atomic::{AtomicBool, Ordering},
+    time::Instant,
+};
 use std::{
     ptr::{null, null_mut},
     sync::{
@@ -9,6 +15,7 @@ use std::{
     thread,
     time::Duration,
 };
+use windows_sys::Win32::System::Com::*;
 use windows_sys::{
     Win32::{
         Foundation::*,
@@ -20,21 +27,132 @@ use windows_sys::{
 pub enum Menu {
     Pause,
     Config,
-    Reload,
+    Reload(u64),
     Log,
     Login,
     Exit,
     Wake,
 }
 static TX: OnceLock<Sender<Menu>> = OnceLock::new();
-static STATE: Mutex<(Status, bool, bool)> = Mutex::new((Status::Starting, false, false));
-static TASKBAR: OnceLock<u32> = OnceLock::new();
-const CALLBACK: u32 = WM_APP + 1;
-pub fn status(s: Status, paused: bool, warning: bool) {
-    *STATE.lock().unwrap() = (s, paused, warning)
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reason {
+    Recording,
+    Authorizing,
+    Applying,
 }
-fn send(m: Menu) {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ApplyState {
+    Idle,
+    Pending {
+        generation: u64,
+        reason: Reason,
+    },
+    Applied {
+        generation: u64,
+    },
+    Failed {
+        generation: u64,
+        message: &'static str,
+    },
+}
+impl ApplyState {
+    fn generation(self) -> u64 {
+        match self {
+            Self::Idle => 0,
+            Self::Pending { generation, .. }
+            | Self::Applied { generation }
+            | Self::Failed { generation, .. } => generation,
+        }
+    }
+    pub fn pending(self) -> bool {
+        matches!(self, Self::Pending { .. })
+    }
+    fn update(&mut self, next: Self) -> bool {
+        if !self.pending() || self.generation() != next.generation() {
+            return false;
+        }
+        *self = next;
+        true
+    }
+}
+#[derive(Clone, Copy)]
+pub struct Snapshot {
+    pub status: Status,
+    paused: bool,
+    pub warning: bool,
+    pub authorizing: bool,
+    pub login_pending: bool,
+    pub apply: ApplyState,
+    pub recovery: Option<Text>,
+}
+static STATE: Mutex<Snapshot> = Mutex::new(Snapshot {
+    status: Status::Starting,
+    paused: false,
+    warning: false,
+    authorizing: false,
+    login_pending: false,
+    apply: ApplyState::Idle,
+    recovery: None,
+});
+pub fn snapshot() -> Snapshot {
+    *STATE.lock().unwrap()
+}
+pub fn reload() {
+    let mut state = STATE.lock().unwrap();
+    if state.apply.pending() {
+        return;
+    }
+    let generation = state.apply.generation() + 1;
+    state.apply = ApplyState::Pending {
+        generation,
+        reason: Reason::Applying,
+    };
+    send(Menu::Reload(generation));
+}
+pub fn publish(next: ApplyState, recovery: Option<Text>) {
+    let mut state = STATE.lock().unwrap();
+    if state.apply.update(next) {
+        state.recovery = recovery;
+        INVALID.store(matches!(next, ApplyState::Failed { .. }), Ordering::Release);
+    }
+}
+static TASKBAR: OnceLock<u32> = OnceLock::new();
+static SHOW: OnceLock<u32> = OnceLock::new();
+const CALLBACK: u32 = WM_APP + 1;
+pub fn status(status: Status, paused: bool, warning: bool, authorizing: bool, login_pending: bool) {
+    let mut state = STATE.lock().unwrap();
+    *state = Snapshot {
+        status,
+        paused,
+        warning,
+        authorizing,
+        login_pending,
+        ..*state
+    };
+}
+pub fn send(m: Menu) {
     let _ = TX.get().unwrap().send(m);
+}
+pub fn tr(ja: &'static str, en: &'static str) -> &'static str {
+    match system_lang() {
+        Lang::Ja => ja,
+        Lang::En => en,
+    }
+}
+fn open_message() -> u32 {
+    unsafe { RegisterWindowMessageW(w!("DictationDiscordMuteOpenSettings")) }
+}
+pub fn show_existing() {
+    unsafe {
+        let msg = open_message();
+        let hwnd = FindWindowW(w!("DictationDiscordMute"), null());
+        if hwnd.is_null() {
+            message(tr("すでに起動しています。", "Already running."));
+        } else if msg != 0 {
+            PostMessageW(hwnd, msg, 0, 0);
+        }
+    }
 }
 fn notify(hwnd: HWND, op: u32, s: Status) -> bool {
     use Status::*;
@@ -71,50 +189,46 @@ fn notify(hwnd: HWND, op: u32, s: Status) -> bool {
             hIcon: icon,
             ..Default::default()
         };
-        let tip = wide(&format!("Dictation Discord Mute - {}", s.label()));
-        data.szTip[..tip.len()].copy_from_slice(&tip);
+        copy_utf16_bounded(&mut data.szTip, &system_lang().tooltip(s));
         let ok = Shell_NotifyIconW(op, &data);
         DestroyIcon(icon);
         ok != 0
     }
 }
 fn popup(hwnd: HWND) {
-    let (s, paused, warning) = *STATE.lock().unwrap();
+    let state = snapshot();
+    let lang = system_lang();
     unsafe {
         let menu = CreatePopupMenu();
         for (id, text) in [
-            s.label(),
-            if paused {
-                "再開"
+            lang.status(state.status),
+            lang.text(if state.paused {
+                Text::Resume
             } else {
-                "一時停止（自動ミュートを解除）"
-            },
-            "設定ファイルを開く",
-            "設定を再読み込み",
-            "ログファイルを開く",
-            "Discord 再認証",
-            "Windows 起動時に自動起動",
-            "終了",
+                Text::Pause
+            }),
+            tr("設定...", "Settings..."),
+            lang.text(Text::Reload),
+            lang.text(Text::OpenLog),
+            lang.text(Text::Login),
+            lang.text(Text::OpenConfig),
+            lang.text(Text::Exit),
         ]
         .iter()
         .enumerate()
         {
-            let flags = if id == 0 {
+            let flags = if id == 0
+                || (matches!(id, 3 | 5) && state.apply.pending())
+                || (id == 5 && state.login_pending)
+            {
                 MF_GRAYED
-            } else if id == 6 && autostart::enabled() {
-                MF_CHECKED
             } else {
                 MF_STRING
             };
             AppendMenuW(menu, flags, id, wide(text).as_ptr());
         }
-        if warning {
-            AppendMenuW(
-                menu,
-                MF_GRAYED,
-                8,
-                wide("警告履歴・ミュート復元未確認").as_ptr(),
-            );
+        if state.warning {
+            AppendMenuW(menu, MF_GRAYED, 8, wide(lang.text(Text::Warning)).as_ptr());
         }
         let mut pt = POINT::default();
         GetCursorPos(&mut pt);
@@ -131,15 +245,11 @@ fn popup(hwnd: HWND) {
         DestroyMenu(menu);
         match choice {
             1 => send(Menu::Pause),
-            2 => send(Menu::Config),
-            3 => send(Menu::Reload),
+            2 => settings_ui::show(),
+            3 => reload(),
             4 => send(Menu::Log),
             5 => send(Menu::Login),
-            6 => {
-                if !autostart::toggle() {
-                    message(Status::RegistryError.label())
-                }
-            }
+            6 => send(Menu::Config),
             7 => send(Menu::Exit),
             _ => {}
         }
@@ -157,39 +267,67 @@ pub fn message(text: &str) {
 }
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
+        CALLBACK if lp as u32 == WM_LBUTTONDBLCLK => settings_ui::show(),
+        m if m != 0 && Some(&m) == SHOW.get() => settings_ui::show(),
         CALLBACK if lp as u32 == WM_RBUTTONUP => popup(hwnd),
         WM_POWERBROADCAST if wp as u32 == PBT_APMRESUMEAUTOMATIC => send(Menu::Wake),
         WM_QUERYENDSESSION => return 1,
-        WM_ENDSESSION if wp == 0 => return 0,
-        WM_ENDSESSION => {
-            send(Menu::Exit);
-            for _ in 0..90 {
-                if FINISHED.load(std::sync::atomic::Ordering::Acquire) {
-                    break;
-                }
-                thread::sleep(Duration::from_millis(50))
-            }
-        }
+        WM_ENDSESSION => end_session(wp),
         WM_CLOSE => send(Menu::Exit),
-        m if Some(&m) == TASKBAR.get() => unsafe {
+        m if m != 0 && Some(&m) == TASKBAR.get() => unsafe {
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
         },
         _ => return unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
     }
     0
 }
-static FINISHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-static INVALID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-pub fn invalid_config() {
-    INVALID.store(true, std::sync::atomic::Ordering::Release);
+static ENDING: AtomicBool = AtomicBool::new(false);
+static FINISHED: AtomicBool = AtomicBool::new(false);
+static INVALID: AtomicBool = AtomicBool::new(false);
+pub fn end_session(wp: usize) {
+    if wp == 0 || ENDING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let deadline = Instant::now() + Duration::from_millis(4500);
+    send(Menu::Exit);
+    settings_ui::stop_probe();
+    while !FINISHED.load(Ordering::Acquire) && Instant::now() < deadline {
+        thread::sleep(
+            deadline
+                .saturating_duration_since(Instant::now())
+                .min(Duration::from_millis(50)),
+        );
+    }
 }
 pub fn finish() {
-    FINISHED.store(true, std::sync::atomic::Ordering::Release)
+    FINISHED.store(true, Ordering::Release)
 }
-pub fn start() -> (Receiver<Menu>, thread::JoinHandle<()>) {
+struct Apartment;
+impl Drop for Apartment {
+    fn drop(&mut self) {
+        unsafe { CoUninitialize() }
+    }
+}
+pub fn start(
+    path: PathBuf,
+    local: PathBuf,
+    recovery: Option<Text>,
+    setup: bool,
+    probe: bool,
+) -> (Receiver<Menu>, thread::JoinHandle<()>) {
+    STATE.lock().unwrap().recovery = recovery;
     let (tx, rx) = mpsc::channel();
     TX.set(tx).unwrap();
-    let handle = thread::spawn(|| unsafe {
+    let handle = thread::spawn(move || unsafe {
+        let _sta = matches!(
+            CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32),
+            S_OK | S_FALSE
+        )
+        .then(|| Apartment);
+        if !probe {
+            SHOW.set(open_message()).unwrap();
+            settings_ui::init(path, local);
+        }
         let instance = GetModuleHandleW(null());
         let class = w!("DictationDiscordMute");
         TASKBAR
@@ -217,9 +355,15 @@ pub fn start() -> (Receiver<Menu>, thread::JoinHandle<()>) {
             null(),
         );
         if hwnd.is_null() {
-            message("トレイの初期化に失敗しました");
+            message(tr(
+                "トレイの初期化に失敗しました",
+                "Could not initialize the tray.",
+            ));
             send(Menu::Exit);
             return;
+        }
+        if !probe && (setup || recovery.is_some()) {
+            settings_ui::show();
         }
         let mut last = None;
         let mut msg = MSG::default();
@@ -233,11 +377,13 @@ pub fn start() -> (Receiver<Menu>, thread::JoinHandle<()>) {
                     dwInfoFlags: NIIF_WARNING,
                     ..Default::default()
                 };
-                let text = wide("設定に誤りがあります。現在の設定を使い続けます。");
-                data.szInfo[..text.len()].copy_from_slice(&text);
-                Shell_NotifyIconW(NIM_MODIFY, &data);
+                if let ApplyState::Failed { message, .. } = snapshot().apply {
+                    copy_utf16_bounded(&mut data.szInfo, message);
+                    Shell_NotifyIconW(NIM_MODIFY, &data);
+                }
             }
-            let s = STATE.lock().unwrap().0;
+            settings_ui::reap();
+            let s = snapshot().status;
             let add = GetWindowLongPtrW(hwnd, GWLP_USERDATA) == 0;
             if add || last != Some(s) {
                 let ok = notify(hwnd, if add { NIM_ADD } else { NIM_MODIFY }, s);
@@ -246,9 +392,15 @@ pub fn start() -> (Receiver<Menu>, thread::JoinHandle<()>) {
             }
             MsgWaitForMultipleObjects(0, null(), 0, 250, QS_ALLINPUT);
             while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
+                let settings = settings_ui::hwnd();
+                if !settings.is_null() && IsDialogMessageW(settings, &raw mut msg) != 0 {
+                    continue;
+                }
+                TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
         }
+        settings_ui::close();
         notify(hwnd, NIM_DELETE, Status::Starting);
         DestroyWindow(hwnd);
     });
@@ -266,5 +418,23 @@ fn bdd26_query_cancel_and_commit() {
         finish();
         proc(null_mut(), WM_ENDSESSION, 1, 0);
         assert!(matches!(rx.try_recv(), Ok(Menu::Exit)));
+        end_session(1);
+        assert!(rx.try_recv().is_err());
     }
+}
+
+#[test]
+fn stale_and_duplicate_results_cannot_replace_latest_apply() {
+    let mut state = ApplyState::Pending {
+        generation: 2,
+        reason: Reason::Authorizing,
+    };
+    assert!(!state.update(ApplyState::Applied { generation: 1 }));
+    assert!(state.pending());
+    assert!(state.update(ApplyState::Failed {
+        generation: 2,
+        message: "test"
+    }));
+    assert!(!state.pending());
+    assert!(!state.update(ApplyState::Applied { generation: 2 }));
 }

@@ -2,10 +2,13 @@
 pub mod autostart;
 mod detector;
 mod integrity;
+mod settings_ui;
 mod tray;
+use detector::Detector;
 use dictation_discord_mute::{
     config::Config,
     discord_rpc::Rpc,
+    i18n::{Text, system_lang},
     keybind,
     logging::{Log, Status},
     state::*,
@@ -18,7 +21,8 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use tray::Menu;
+use tray::{ApplyState, Menu, Reason};
+use windows_sys::Win32::UI::HiDpi::*;
 use windows_sys::{
     Win32::{
         Foundation::*,
@@ -28,6 +32,10 @@ use windows_sys::{
 };
 
 fn main() {
+    unsafe {
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
+    let lang = system_lang();
     if env::args_os().any(|x| x == "--probe-wasapi") {
         if let Err(error) = detector::probe(env::args_os().any(|x| x == "--json")) {
             eprintln!("{error}");
@@ -44,9 +52,7 @@ fn main() {
     let check = env::args_os().any(|x| x == "--check-integrity");
     if !integrity::medium() {
         if !check {
-            tray::message(
-                "Medium 以上の整合性レベルが必要です。install-local.ps1 で配備してください。",
-            )
+            tray::message(lang.text(Text::Integrity))
         }
         std::process::exit(1)
     }
@@ -59,14 +65,23 @@ fn main() {
             0,
             w!("Local\\DictationDiscordMuteSingleInstance"),
         );
+        if mutex.is_null() {
+            tray::message(tray::tr(
+                "単一起動を確認できません。",
+                "Could not create the instance mutex.",
+            ));
+            return;
+        }
         let existing = GetLastError() == ERROR_ALREADY_EXISTS;
-        let instance = (!mutex.is_null()).then(|| OwnedHandle::from_raw_handle(mutex));
-        if instance.is_none() || existing {
-            tray::message("起動済み、または単一起動を確認できません。");
+        let _instance = OwnedHandle::from_raw_handle(mutex);
+        if existing {
+            if !probe {
+                tray::show_existing();
+            }
             return;
         }
         if run(probe).is_err() {
-            tray::message("設定ファイル、保存先、録音デバイスの状態を確認してください。")
+            tray::message(lang.text(Text::StartupFailed))
         }
     }
 }
@@ -82,13 +97,13 @@ fn run(probe: bool) -> std::io::Result<()> {
     let log_path = root.join("app.log");
     let mut log = Log::new(log_path.clone());
     log.write(Status::Starting);
-    let mut cfg = Config::load(&path, &local)?;
+    let (mut cfg, mut detector, mut recovery) = startup(&path, &local, probe, Detector::new)?;
     if probe && cfg.discord_rpc.client_id.is_empty() {
         println!("Configure discord_rpc.client_id first.");
         return Ok(());
     }
-    let mut detector = detector::Detector::new(&cfg, probe)?;
-    let (menu, window) = tray::start();
+    let setup = cfg.discord_rpc.client_id.is_empty();
+    let (menu, window) = tray::start(path.clone(), local.clone(), recovery, setup, probe);
     let (tx, commands) = mpsc::channel();
     if probe {
         println!(
@@ -107,6 +122,7 @@ fn run(probe: bool) -> std::io::Result<()> {
     let mut exiting = false;
     let mut warning = false;
     let start = Instant::now();
+    let mut login_pending = false;
     while !exiting {
         let mut rpc = Rpc::new(cfg.discord_rpc.client_id.clone(), cfg.mode, root.clone());
         if probe {
@@ -117,8 +133,7 @@ fn run(probe: bool) -> std::io::Result<()> {
 
         let mut last = None;
         let mut offline = false;
-        let mut reload_pending = false;
-        let mut login = false;
+        let mut reload_pending = None;
 
         loop {
             let now = start.elapsed().as_millis() as u64;
@@ -168,11 +183,8 @@ fn run(probe: bool) -> std::io::Result<()> {
                             rpc.reset(now, false);
                             event = Event::Discord(state.epoch, Update::Disconnected)
                         }
-                        Menu::Reload => reload_pending = true,
-                        Menu::Login => {
-                            login = true;
-                            event = Event::Pause(true)
-                        }
+                        Menu::Reload(generation) => reload_pending = Some(generation),
+                        Menu::Login => login_pending = true,
                     }
                 }
             }
@@ -200,10 +212,7 @@ fn run(probe: bool) -> std::io::Result<()> {
                 }
                 break;
             }
-            if login && rpc.auth.busy() {
-                rpc.auth.discard();
-            }
-            if !offline {
+            if !offline && recovery.is_none() {
                 for _ in 0..32 {
                     match rpc.poll(now, state.epoch, state.idle()) {
                         Ok(Some(u)) => apply(Event::Discord(state.epoch, u), &mut state, &mut rpc),
@@ -223,23 +232,28 @@ fn run(probe: bool) -> std::io::Result<()> {
             if !matches!(event, Event::Tick) {
                 apply(event, &mut state, &mut rpc);
             }
-            if login && state.ownership == MuteOwnership::None {
+            for change in detector.poll(
+                &cfg,
+                now,
+                (reload_pending.is_some() || login_pending) && state.idle(),
+            ) {
+                apply(change.into(), &mut state, &mut rpc);
+            }
+            apply(Event::Tick, &mut state, &mut rpc);
+            if take_login(&mut login_pending, &state) {
+                rpc.auth.discard();
                 rpc.reset(now, true);
                 apply(
                     Event::Discord(state.epoch, Update::Disconnected),
                     &mut state,
                     &mut rpc,
                 );
-                apply(Event::Pause(paused), &mut state, &mut rpc);
-                login = false
             }
-            for change in detector.poll(&cfg, now, reload_pending && state.idle()) {
-                apply(change.into(), &mut state, &mut rpc);
-            }
-            apply(Event::Tick, &mut state, &mut rpc);
             use Status::*;
             warning |= log.record_warning(&mut state);
-            let status = if cfg.discord_rpc.client_id.is_empty() {
+            let status = if recovery.is_some() {
+                InvalidConfig
+            } else if cfg.discord_rpc.client_id.is_empty() {
                 Setup
             } else if rpc.needs_login {
                 Reauthorize
@@ -259,7 +273,13 @@ fn run(probe: bool) -> std::io::Result<()> {
             } else {
                 Ready
             };
-            tray::status(status, state.paused, warning);
+            tray::status(
+                status,
+                state.paused,
+                warning,
+                rpc.authorizing(),
+                login_pending,
+            );
             if last != Some(status) {
                 log.write(status);
 
@@ -269,24 +289,50 @@ fn run(probe: bool) -> std::io::Result<()> {
                 let snapshot = (&state.voice, &state.ownership, status);
                 probe_report(snapshot)
             }
-            if reload_pending && state.idle() && !rpc.auth.busy() {
-                reload_pending = false;
-                if let Ok(next) = Config::load(&path, &local) {
-                    match detector.reload(&cfg, &next) {
-                        Ok(true) => {
-                            cfg = next;
-                            break;
-                        }
-                        Ok(false) => {}
-                        Err(error) => {
-                            tray::finish();
-                            let _ = window.join();
-                            return Err(error);
+            if let Some(generation) = reload_pending {
+                let reason = pending_reason(&state, rpc.auth_busy());
+                tray::publish(ApplyState::Pending { generation, reason }, recovery);
+                if reason == Reason::Applying {
+                    reload_pending = None;
+                    let mut message = system_lang().text(Text::InvalidConfig);
+                    if let Ok(next) = Config::load(&path, &local) {
+                        let result = if recovery.is_some() {
+                            Detector::new(&next, probe).map(|new| {
+                                detector = new;
+                                true
+                            })
+                        } else {
+                            detector.reload(&cfg, &next)
+                        };
+                        match result {
+                            Ok(true) => {
+                                cfg = next;
+                                recovery = None;
+                                tray::publish(ApplyState::Applied { generation }, recovery);
+                                break;
+                            }
+                            Ok(false) => {
+                                message = tray::tr(
+                                    "保存済み・旧設定で稼働中。再試行できます。",
+                                    "Saved. Using previous settings. Retry when ready.",
+                                )
+                            }
+                            Err(_) => {
+                                detector = Detector::inactive(false);
+                                recovery = Some(Text::StartupFailed);
+                                message = system_lang().text(Text::StartupFailed);
+                            }
                         }
                     }
+                    log.write(Status::InvalidConfig);
+                    tray::publish(
+                        ApplyState::Failed {
+                            generation,
+                            message,
+                        },
+                        recovery,
+                    );
                 }
-                log.write(Status::InvalidConfig);
-                tray::invalid_config();
             }
             thread::sleep(Duration::from_millis(5))
         }
@@ -315,5 +361,94 @@ fn probe_report((voice, ownership, status): (&DiscordVoiceState, &MuteOwnership,
     if *last != text {
         println!("{text}");
         *last = text
+    }
+}
+
+fn startup(
+    path: &Path,
+    local: &Path,
+    probe: bool,
+    create: impl FnOnce(&Config, bool) -> std::io::Result<Detector>,
+) -> std::io::Result<(Config, Detector, Option<Text>)> {
+    let cfg = match Config::load(path, local) {
+        Ok(cfg) => cfg,
+        Err(_) if !probe => {
+            return Ok((
+                Config::default_for(local),
+                Detector::inactive(false),
+                Some(Text::InvalidConfig),
+            ));
+        }
+        Err(e) => return Err(e),
+    };
+    match create(&cfg, probe) {
+        Ok(detector) => Ok((cfg, detector, None)),
+        Err(_) if !probe => Ok((cfg, Detector::inactive(false), Some(Text::StartupFailed))),
+        Err(e) => Err(e),
+    }
+}
+
+fn take_login(pending: &mut bool, state: &Controller) -> bool {
+    state.idle() && std::mem::take(pending)
+}
+fn pending_reason(state: &Controller, auth_busy: bool) -> Reason {
+    if !state.idle() {
+        Reason::Recording
+    } else if auth_busy {
+        Reason::Authorizing
+    } else {
+        Reason::Applying
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dictation_discord_mute::config::ControlMode;
+    #[test]
+    fn login_waits_through_recording_and_owned_mute() {
+        let mut state = Controller::new(ControlMode::Rpc, 100);
+        let mut pending = true;
+        state.capture.recording = true;
+        assert!(!take_login(&mut pending, &state));
+        assert!(!state.paused);
+        assert_eq!(pending_reason(&state, false), Reason::Recording);
+        state.capture.recording = false;
+        state.ownership = MuteOwnership::Owned {
+            session: VoiceSession {
+                connection_epoch: 0,
+                channel_id: "test".into(),
+                call_epoch: 0,
+            },
+        };
+        assert!(!take_login(&mut pending, &state));
+        state.ownership = MuteOwnership::None;
+        assert!(take_login(&mut pending, &state));
+        assert!(!take_login(&mut pending, &state));
+    }
+    #[test]
+    fn reload_never_bypasses_pending_authorize() {
+        let state = Controller::new(ControlMode::Rpc, 100);
+        assert_eq!(pending_reason(&state, true), Reason::Authorizing);
+        assert_eq!(pending_reason(&state, false), Reason::Applying);
+    }
+    #[test]
+    fn recovery_preserves_corrupt_and_unstartable_settings() {
+        let dir = tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
+        let root = dir.path();
+        let path = root.join("config.toml");
+        fs::write(&path, "broken = [").unwrap();
+        let (_, _, reason) = startup(&path, root, false, |_, _| panic!()).unwrap();
+        assert_eq!(reason, Some(Text::InvalidConfig));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "broken = [");
+        assert!(startup(&path, root, true, |_, _| panic!()).is_err());
+        Config::default_for(root).save(&path, root).unwrap();
+        let original = fs::read(&path).unwrap();
+        let (_, _, reason) = startup(&path, root, false, |_, _| {
+            Err(std::io::Error::other("device"))
+        })
+        .unwrap();
+        assert_eq!(reason, Some(Text::StartupFailed));
+        assert_eq!(fs::read(&path).unwrap(), original);
     }
 }
