@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 mod autostart;
+mod detector;
 mod integrity;
 mod tray;
 use dictation_discord_mute::{
@@ -7,7 +8,6 @@ use dictation_discord_mute::{
     discord_rpc::Rpc,
     keybind,
     logging::{Log, Status},
-    soniox::{ProcessWatch, Tail},
     state::*,
 };
 use std::{
@@ -28,6 +28,13 @@ use windows_sys::{
 };
 
 fn main() {
+    if env::args_os().any(|x| x == "--probe-wasapi") {
+        if let Err(error) = detector::probe(env::args_os().any(|x| x == "--json")) {
+            eprintln!("{error}");
+            std::process::exit(1)
+        }
+        return;
+    }
     let probe = env::args_os().any(|x| x == "--probe-rpc");
     if probe {
         unsafe {
@@ -80,6 +87,7 @@ fn run(probe: bool) -> std::io::Result<()> {
         println!("Configure discord_rpc.client_id first.");
         return Ok(());
     }
+    let mut detector = detector::Detector::new(&cfg, probe)?;
     let (menu, window) = tray::start();
     let (tx, commands) = mpsc::channel();
     if probe {
@@ -97,7 +105,6 @@ fn run(probe: bool) -> std::io::Result<()> {
     }
     let mut paused = false;
     let mut exiting = false;
-    let mut tail = None;
     let mut warning = false;
     let start = Instant::now();
     while !exiting {
@@ -108,10 +115,6 @@ fn run(probe: bool) -> std::io::Result<()> {
         let mut state = Controller::new(cfg.mode, cfg.unmute_delay_ms);
         state.paused = paused;
 
-        let mut watch = ProcessWatch::default();
-        let mut next_check = 0;
-        let mut next_poll = 0;
-        let mut log_missing = false;
         let mut last = None;
         let mut offline = false;
         let mut reload_pending = false;
@@ -161,6 +164,7 @@ fn run(probe: bool) -> std::io::Result<()> {
                             event = Event::Pause(paused)
                         }
                         Menu::Wake => {
+                            detector.wake();
                             rpc.reset(now, false);
                             event = Event::Discord(state.epoch, Update::Disconnected)
                         }
@@ -229,31 +233,8 @@ fn run(probe: bool) -> std::io::Result<()> {
                 apply(Event::Pause(paused), &mut state, &mut rpc);
                 login = false
             }
-            if !probe && (now >= next_poll || (reload_pending && state.idle())) {
-                next_poll = now + cfg.soniox.poll_interval_ms;
-                if tail.is_none() {
-                    tail = Tail::new(cfg.soniox.log_path.clone()).ok()
-                }
-                let update = tail
-                    .as_mut()
-                    .and_then(|t| t.poll_watched(&mut watch, now).ok());
-                log_missing = update.is_none();
-                if log_missing {
-                    next_poll = now + 500
-                }
-                if let Some(on) = update.flatten() {
-                    apply(Event::Recording(on), &mut state, &mut rpc);
-                    if on {
-                        next_check = now
-                    }
-                }
-                if state.capture.recording && now >= next_check {
-                    next_check = now + 250;
-                    watch.discover();
-                }
-                if !state.capture.recording {
-                    watch = ProcessWatch::default()
-                }
+            for change in detector.poll(&cfg, now, reload_pending && state.idle()) {
+                apply(change.into(), &mut state, &mut rpc);
             }
             apply(Event::Tick, &mut state, &mut rpc);
             use Status::*;
@@ -264,7 +245,7 @@ fn run(probe: bool) -> std::io::Result<()> {
                 Reauthorize
             } else if state.paused {
                 Paused
-            } else if log_missing {
+            } else if detector.log_missing() {
                 LogUnavailable
             } else if matches!(
                 state.ownership,
@@ -290,21 +271,24 @@ fn run(probe: bool) -> std::io::Result<()> {
             }
             if reload_pending && state.idle() && !rpc.auth.busy() {
                 reload_pending = false;
-                match Config::load(&path, &local) {
-                    Ok(next) => {
-                        if next.soniox.log_path != cfg.soniox.log_path {
-                            tail = None;
+                if let Ok(next) = Config::load(&path, &local) {
+                    match detector.reload(&cfg, &next) {
+                        Ok(true) => {
+                            cfg = next;
+                            break;
                         }
-                        cfg = next;
-                        break;
-                    }
-                    Err(_) => {
-                        log.write(Status::InvalidConfig);
-                        tray::invalid_config();
+                        Ok(false) => {}
+                        Err(error) => {
+                            tray::finish();
+                            let _ = window.join();
+                            return Err(error);
+                        }
                     }
                 }
+                log.write(Status::InvalidConfig);
+                tray::invalid_config();
             }
-            thread::sleep(Duration::from_millis(cfg.soniox.poll_interval_ms.min(15)))
+            thread::sleep(Duration::from_millis(5))
         }
     }
     tray::finish();
