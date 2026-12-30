@@ -4,12 +4,39 @@ use std::collections::HashMap;
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Key(pub String, pub String);
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Origin {
     Cold,
     Created,
     Resync,
     State,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProbeSessionState {
+    Active,
+    Inactive,
+    Expired,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProbeEvent {
+    pub device_id: String,
+    pub session_id: String,
+    pub pid: u32,
+    pub process: String,
+    pub state: ProbeSessionState,
+    pub origin: Origin,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProbeMessage {
+    Ready,
+    Event(ProbeEvent),
+    DeviceRemoved(String),
+    Resynced,
+    Error(String),
+    Stopped,
 }
 
 pub enum Change {

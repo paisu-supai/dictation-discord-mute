@@ -2,7 +2,7 @@ use dictation_discord_mute::{
     config::{Config, DetectorKind},
     soniox::{ProcessWatch, Tail},
     state::DetectorEvent,
-    wasapi::{self, Command},
+    wasapi::{self, Command, Origin, ProbeEvent, ProbeMessage, ProbeSessionState},
 };
 use std::{
     io,
@@ -23,7 +23,6 @@ impl Worker {
     fn start(
         names: Vec<String>,
         origin: wasapi::Origin,
-        probe: Option<bool>,
         emit: impl FnMut(DetectorEvent) + Send + 'static,
     ) -> io::Result<Self> {
         let (commands, rx) = mpsc::channel();
@@ -31,11 +30,7 @@ impl Worker {
         let thread = thread::Builder::new()
             .name("WASAPI".into())
             .spawn(move || {
-                if let Err(error) = wasapi::watch(&names, probe, origin, rx, ready, emit)
-                    && probe.is_some()
-                {
-                    eprintln!("WASAPI: {error}");
-                }
+                let _ = wasapi::watch(&names, None, origin, rx, Some(ready), emit);
             })?;
         let worker = Self {
             commands,
@@ -119,17 +114,20 @@ pub struct Detector {
 }
 impl Detector {
     pub fn new(cfg: &Config, rpc_probe: bool) -> io::Result<Self> {
+        let mut detector = Self::inactive(rpc_probe);
+        detector.start(cfg)?;
+        Ok(detector)
+    }
+    pub fn inactive(rpc_probe: bool) -> Self {
         let (tx, rx) = mpsc::channel();
-        let mut detector = Self {
+        Self {
             generation: 0,
             worker: None,
             log: LogWatch::default(),
             tx,
             rx,
             rpc_probe,
-        };
-        detector.start(cfg)?;
-        Ok(detector)
+        }
     }
     fn start(&mut self, cfg: &Config) -> io::Result<()> {
         self.generation += 1;
@@ -147,7 +145,6 @@ impl Detector {
                     } else {
                         wasapi::Origin::Resync
                     },
-                    None,
                     move |event| {
                         let _ = tx.send((generation, event));
                     },
@@ -192,7 +189,8 @@ impl Detector {
         now: u64,
         force: bool,
     ) -> impl Iterator<Item = DetectorEvent> + '_ {
-        if !self.rpc_probe
+        if self.generation != 0
+            && !self.rpc_probe
             && cfg.detector == DetectorKind::SonioxLog
             && let Some(event) = self.log.poll(cfg, now, force)
         {
@@ -202,6 +200,103 @@ impl Detector {
             .try_iter()
             .filter_map(|(generation, event)| (generation == self.generation).then_some(event))
     }
+}
+
+pub struct LiveProbe {
+    commands: Sender<Command>,
+    messages: Receiver<ProbeMessage>,
+    thread: Option<JoinHandle<()>>,
+}
+impl LiveProbe {
+    pub fn start() -> io::Result<Self> {
+        let (commands, rx) = mpsc::channel();
+        let (tx, messages) = mpsc::channel();
+        let thread = thread::Builder::new()
+            .name("WASAPI probe".into())
+            .spawn(move || {
+                let result = std::panic::catch_unwind(|| {
+                    wasapi::watch(&[], Some(&tx), Origin::Cold, rx, None, |_| {})
+                });
+                let error = match result {
+                    Ok(Ok(())) => None,
+                    Ok(Err(error)) => Some(error.to_string()),
+                    Err(_) => Some("WASAPI worker failed".into()),
+                };
+                if let Some(error) = error {
+                    let _ = tx.send(ProbeMessage::Error(error));
+                }
+                let _ = tx.send(ProbeMessage::Stopped);
+            })?;
+        Ok(Self {
+            commands,
+            messages,
+            thread: Some(thread),
+        })
+    }
+    pub fn request_stop(&mut self) {
+        let _ = self.commands.send(Command::Stop);
+    }
+    pub fn try_reap(&mut self) -> bool {
+        if self
+            .thread
+            .as_ref()
+            .is_some_and(|thread| !thread.is_finished())
+        {
+            return false;
+        }
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+        true
+    }
+    pub fn messages(&self) -> &Receiver<ProbeMessage> {
+        &self.messages
+    }
+}
+
+fn probe_line(event: &ProbeEvent, json: bool) -> String {
+    let label = match event.state {
+        ProbeSessionState::Active => "Active",
+        ProbeSessionState::Inactive => "Inactive",
+        ProbeSessionState::Expired => "Expired",
+    };
+    let ProbeEvent {
+        process: name,
+        pid,
+        device_id: device,
+        ..
+    } = event;
+    if json {
+        serde_json::json!({"process":name,"pid":pid,"state":label,"device":device}).to_string()
+    } else {
+        format!("{label:8} {pid:6} {name}  {device}")
+    }
+}
+
+fn run_probe(json: bool) -> io::Result<()> {
+    use std::io::Write;
+    let mut probe = LiveProbe::start()?;
+    let mut result = Ok(());
+    loop {
+        if QUIT.swap(false, Ordering::AcqRel) {
+            probe.request_stop();
+        }
+        match probe.messages().recv_timeout(Duration::from_millis(50)) {
+            Ok(ProbeMessage::Event(event)) => {
+                println!("{}", probe_line(&event, json));
+                let _ = io::stdout().flush();
+            }
+            Ok(ProbeMessage::Error(error)) => {
+                result = Err(io::Error::other(format!("WASAPI: {error}")))
+            }
+            Ok(ProbeMessage::Stopped) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            _ => {}
+        }
+    }
+    while !probe.try_reap() {
+        thread::yield_now();
+    }
+    result
 }
 
 static QUIT: AtomicBool = AtomicBool::new(false);
@@ -227,13 +322,7 @@ pub fn probe(json: bool) -> io::Result<()> {
             return Err(io::Error::last_os_error());
         }
     }
-    let result =
-        Worker::start(vec![], wasapi::Origin::Cold, Some(json), |_| {}).and_then(|mut worker| {
-            while !QUIT.load(Ordering::Acquire) && !worker.thread.as_ref().unwrap().is_finished() {
-                thread::sleep(Duration::from_millis(50));
-            }
-            worker.stop()
-        });
+    let result = run_probe(json);
     unsafe {
         SetConsoleCtrlHandler(Some(ctrl), 0);
     }
@@ -244,6 +333,72 @@ pub fn probe(json: bool) -> io::Result<()> {
 mod tests {
     use super::*;
     use std::{fs, io::Write};
+
+    #[test]
+    fn inactive_does_not_open_log_even_when_forced() {
+        let mut detector = Detector::inactive(false);
+        let mut cfg = Config::default_for(std::path::Path::new(r"C:\test"));
+        cfg.detector = DetectorKind::SonioxLog;
+        assert!(detector.poll(&cfg, 0, true).next().is_none());
+        assert!(!detector.log_missing());
+        assert!(detector.log.tail.is_none());
+    }
+
+    #[test]
+    fn probe_output_preserves_text_and_json() {
+        let mut event = ProbeEvent {
+            device_id: "mic".into(),
+            session_id: "private".into(),
+            pid: 42,
+            process: "My App.exe".into(),
+            state: ProbeSessionState::Active,
+            origin: Origin::Created,
+        };
+        assert_eq!(probe_line(&event, false), "Active       42 My App.exe  mic");
+        for (state, label) in [
+            (ProbeSessionState::Active, "Active"),
+            (ProbeSessionState::Inactive, "Inactive"),
+            (ProbeSessionState::Expired, "Expired"),
+        ] {
+            event.state = state;
+            assert_eq!(
+                probe_line(&event, true),
+                serde_json::json!({"process":"My App.exe","pid":42,"state":label,"device":"mic"})
+                    .to_string()
+            );
+        }
+    }
+
+    #[test]
+    fn probe_stop_and_reap_do_not_wait_for_worker() {
+        let (commands, rx) = mpsc::channel();
+        let (tx, messages) = mpsc::channel();
+        let (release, wait) = mpsc::channel();
+        let thread = thread::spawn(move || {
+            assert!(matches!(rx.recv(), Ok(Command::Stop)));
+            wait.recv().unwrap();
+            tx.send(ProbeMessage::Stopped).unwrap();
+        });
+        let mut probe = LiveProbe {
+            commands,
+            messages,
+            thread: Some(thread),
+        };
+        probe.request_stop();
+        assert!(!probe.try_reap());
+        release.send(()).unwrap();
+        assert_eq!(
+            probe
+                .messages()
+                .recv_timeout(Duration::from_secs(2))
+                .unwrap(),
+            ProbeMessage::Stopped
+        );
+        while !probe.try_reap() {
+            thread::yield_now();
+        }
+        assert!(probe.try_reap());
+    }
 
     #[test]
     fn failed_reload_recovers_tail_and_discards_old_generation() {

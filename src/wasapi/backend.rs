@@ -225,7 +225,7 @@ struct Monitor<'a> {
     client: IMMNotificationClient,
     registered_client: bool,
     names: &'a [String],
-    probe: Option<bool>,
+    probe: Option<Sender<ProbeMessage>>,
     serial: u64,
     changes: Vec<Change>,
     _apartment: Apartment,
@@ -251,7 +251,12 @@ impl Drop for Monitor<'_> {
     }
 }
 impl<'a> Monitor<'a> {
-    fn new(names: &'a [String], probe: Option<bool>, origin: Origin) -> Result<Self> {
+    fn new(
+        names: &'a [String],
+        probe: Option<&Sender<ProbeMessage>>,
+        marker: ProbeMessage,
+        origin: Origin,
+    ) -> Result<Self> {
         unsafe {
             CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
         }
@@ -261,6 +266,8 @@ impl<'a> Monitor<'a> {
         unsafe {
             let devices: IMMDeviceEnumerator =
                 CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+            // Publish a complete snapshot only after enumeration succeeds.
+            let snapshot = probe.map(|_| mpsc::channel());
             let mut monitor = Self {
                 tx,
                 rx,
@@ -270,7 +277,7 @@ impl<'a> Monitor<'a> {
                 client,
                 registered_client: false,
                 names,
-                probe,
+                probe: snapshot.as_ref().map(|(tx, _)| tx.clone()),
                 serial: 0,
                 changes: vec![],
                 _apartment: apartment,
@@ -280,6 +287,13 @@ impl<'a> Monitor<'a> {
                 .RegisterEndpointNotificationCallback(&monitor.client)?;
             monitor.registered_client = true;
             monitor.enumerate(origin)?;
+            if let (Some(tx), Some((_, events))) = (probe, snapshot) {
+                monitor.probe = Some(tx.clone());
+                let _ = tx.send(marker);
+                for event in events.try_iter() {
+                    let _ = tx.send(event);
+                }
+            }
             Ok(monitor)
         }
     }
@@ -328,6 +342,9 @@ impl<'a> Monitor<'a> {
         let changed = !removed.is_empty();
         for id in removed {
             self.endpoints.remove(&id).unwrap().unregister();
+            if let Some(tx) = &self.probe {
+                let _ = tx.send(ProbeMessage::DeviceRemoved(id.clone()));
+            }
             self.changes.push(Change::DeviceRemoved(id));
         }
         Ok(changed)
@@ -368,26 +385,24 @@ impl<'a> Monitor<'a> {
         let s = self.sessions.get_mut(&key).unwrap();
         let active = state == AudioSessionStateActive;
         let expired = state == AudioSessionStateExpired;
-        if let Some(json) = self.probe
+        if let Some(tx) = &self.probe
             && s.state != Some(state)
         {
-            let label = if active {
-                "Active"
+            let state = if active {
+                ProbeSessionState::Active
             } else if expired {
-                "Expired"
+                ProbeSessionState::Expired
             } else {
-                "Inactive"
+                ProbeSessionState::Inactive
             };
-            let Process { name, pid, .. } = &s.process;
-            if json {
-                println!(
-                    "{}",
-                    serde_json::json!({"process":name,"pid":pid,"state":label,"device":key.0})
-                );
-            } else {
-                println!("{label:8} {pid:6} {name}  {}", key.0)
-            }
-            let _ = std::io::Write::flush(&mut std::io::stdout());
+            let _ = tx.send(ProbeMessage::Event(ProbeEvent {
+                device_id: key.0.clone(),
+                session_id: key.1.clone(),
+                pid: s.process.pid,
+                process: s.process.name.clone(),
+                state,
+                origin,
+            }));
         }
         s.state = Some(state);
         if expired {
@@ -524,17 +539,19 @@ impl RecordingReport {
 
 pub fn watch(
     names: &[String],
-    probe: Option<bool>,
+    probe: Option<&Sender<ProbeMessage>>,
     initial: Origin,
     commands: Receiver<Command>,
-    ready: Sender<()>,
+    ready: Option<Sender<()>>,
     mut emit: impl FnMut(DetectorEvent),
 ) -> Result<()> {
-    let mut first = Monitor::new(names, probe, initial)?;
+    let mut first = Monitor::new(names, probe, ProbeMessage::Ready, initial)?;
     let mut tracker = WasapiTracker::default();
     tracker.batch(first.changes.drain(..));
     let mut monitor = Some(first);
-    let _ = ready.send(());
+    if let Some(ready) = ready {
+        let _ = ready.send(());
+    }
     let mut report = RecordingReport::default();
     let mut check = Instant::now();
     loop {
@@ -547,7 +564,7 @@ pub fn watch(
             if let Some(event) = report.update(Instant::now(), None) {
                 emit(event);
             }
-            match Monitor::new(names, probe, Origin::Resync) {
+            match Monitor::new(names, probe, ProbeMessage::Resynced, Origin::Resync) {
                 Ok(mut next) => {
                     report.observe(tracker.resync(next.changes.drain(..)));
                     monitor = Some(next);
