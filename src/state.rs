@@ -58,6 +58,17 @@ pub enum Action {
     SetMute(RequestId, bool),
     Refresh,
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DetectorEvent {
+    Started,
+    Stopped,
+    Restarted,
+}
+impl From<DetectorEvent> for Event {
+    fn from(event: DetectorEvent) -> Self {
+        Self::Recording(event != DetectorEvent::Stopped)
+    }
+}
 pub enum Event {
     Recording(bool),
     Pause(bool),

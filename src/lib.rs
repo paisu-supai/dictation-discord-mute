@@ -14,3 +14,4 @@ pub mod wincred;
 #[cfg(test)]
 #[path = "../tests/support/pipe.rs"]
 mod pipe_tests;
+pub mod wasapi;

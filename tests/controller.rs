@@ -277,3 +277,13 @@ fn reload_requires_idle_recording_and_settled_ownership() {
     c.step(110, Discord(1, Update::Disconnected));
     assert!(!c.idle());
 }
+
+#[test]
+fn detector_restart_cancels_pending_release_without_a_toggle() {
+    let mut c = pending();
+    assert_eq!(c.step(50, DetectorEvent::Restarted.into()), None);
+    assert!(matches!(c.ownership, O::Owned { .. }));
+    assert_eq!(c.step(200, Tick), None);
+    assert_eq!(c.step(201, DetectorEvent::Stopped.into()), None);
+    assert_eq!(c.step(301, Tick), set(2, false));
+}

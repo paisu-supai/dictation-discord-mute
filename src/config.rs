@@ -12,9 +12,53 @@ pub enum ControlMode {
     RpcReadKeybind,
 }
 
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DetectorKind {
+    #[default]
+    Wasapi,
+    SonioxLog,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wasapi {
+    pub watch_processes: Vec<String>,
+}
+impl Default for Wasapi {
+    fn default() -> Self {
+        Self {
+            watch_processes: vec!["TextInputHost.exe".into()],
+        }
+    }
+}
+pub fn executable(name: &str) -> Option<String> {
+    if name.is_empty()
+        || name.contains(['\\', '/', '\0', ':'])
+        || name.contains(char::is_whitespace)
+    {
+        return None;
+    }
+    let mut exe = name.to_ascii_lowercase();
+    if !exe.ends_with(".exe") {
+        exe.push_str(".exe")
+    }
+    match exe.as_str() {
+        ".exe"
+        | "discord.exe"
+        | "discordptb.exe"
+        | "discordcanary.exe"
+        | "discorddevelopment.exe" => None,
+        _ => Some(exe),
+    }
+}
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
+    #[serde(default)]
+    pub detector: DetectorKind,
+    #[serde(default)]
+    pub wasapi: Wasapi,
     pub mode: ControlMode,
     pub unmute_delay_ms: u64,
     pub soniox: Soniox,
@@ -52,6 +96,8 @@ impl Config {
         if !path.try_exists()? {
             fs::create_dir_all(path.parent().ok_or_else(invalid)?)?;
             let cfg = Self {
+                detector: DetectorKind::Wasapi,
+                wasapi: Wasapi::default(),
                 mode: ControlMode::Rpc,
                 unmute_delay_ms: 100,
                 soniox: Soniox {
@@ -74,6 +120,15 @@ impl Config {
         let mut cfg: Self = toml::from_str(&fs::read_to_string(path)?).map_err(|_| invalid())?;
         if cfg.soniox.log_path.as_os_str().is_empty() {
             cfg.soniox.log_path = default_log_path();
+        }
+        if cfg.detector == DetectorKind::Wasapi {
+            let names = &mut cfg.wasapi.watch_processes;
+            if !(1..=64).contains(&names.len()) {
+                return Err(invalid());
+            }
+            for name in names {
+                *name = executable(name).ok_or_else(invalid)?;
+            }
         }
         let id = &cfg.discord_rpc.client_id;
         if cfg.unmute_delay_ms > 5000

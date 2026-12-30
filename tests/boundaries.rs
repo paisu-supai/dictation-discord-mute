@@ -76,3 +76,42 @@ fn credential_bounds() {
     }
     assert!(Secret::parse(&[b'a'; 2560]).is_ok())
 }
+
+#[test]
+fn detector_validation_and_switching() {
+    use dictation_discord_mute::config::DetectorKind;
+    let dir = tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
+    let root = dir.path();
+    let path = root.join("config.toml");
+    let mut cfg = Config::load(&path, root).unwrap();
+    assert_eq!(cfg.detector, DetectorKind::Wasapi);
+    assert_eq!(cfg.wasapi.watch_processes, ["textinputhost.exe"]);
+    let reload = |c: &Config| {
+        fs::write(&path, toml::to_string(c).unwrap()).unwrap();
+        Config::load(&path, root)
+    };
+    for bad in [
+        "",
+        "a b",
+        "a\tb",
+        "a/b",
+        r"a\b",
+        "bad\0.exe",
+        "DISCORD",
+        "discordptb.exe",
+        "DiscordCanary",
+        "discorddevelopment.EXE",
+    ] {
+        cfg.wasapi.watch_processes = vec![bad.into()];
+        assert!(reload(&cfg).is_err(), "{bad:?}");
+    }
+    for n in [0, 65] {
+        cfg.wasapi.watch_processes = vec!["good".into(); n];
+        assert!(reload(&cfg).is_err());
+    }
+    cfg.wasapi.watch_processes = vec!["GoOd".into(); 64];
+    assert_eq!(reload(&cfg).unwrap().wasapi.watch_processes[0], "good.exe");
+    cfg.wasapi.watch_processes.clear();
+    cfg.detector = DetectorKind::SonioxLog;
+    assert_eq!(reload(&cfg).unwrap().detector, DetectorKind::SonioxLog);
+}
