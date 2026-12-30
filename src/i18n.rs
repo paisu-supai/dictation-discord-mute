@@ -46,7 +46,6 @@ impl Lang {
             Paused => "Paused",
             RestoreUnconfirmed => "Could not confirm mute restoration",
             Reauthorize => "Discord authorization required",
-            LogUnavailable => "Cannot open the Soniox log",
             RegistryError => "Could not change startup settings",
             CommandError => "Mute command failed",
         }
@@ -100,15 +99,10 @@ translations! {
     Instructions => "「マイク検出を開始」を押し、音声入力を1回オン・オフしてください。", "Click \"Start mic detection\", then start and stop dictation once.";
     InvalidClientId => "Client ID を数字で入力してください。", "Enter a numeric Client ID.";
     MissingApp => "監視するアプリを追加してください。", "Add an app to monitor.";
-    InvalidLog => "Soniox ログの絶対パスを入力するか、空欄にしてください。", "Enter an absolute Soniox log path or leave it blank.";
-    InvalidPoll => "監視間隔は 10～500 ミリ秒で入力してください。", "Enter a poll interval of 10–500 ms.";
     InvalidDelay => "ミュート解除までの時間は 0～5000 ミリ秒で入力してください。", "Enter an unmute delay of 0–5000 ms.";
     Portal => "Discord 開発者ポータルを開く", "Open Discord Developer Portal";
     Connect => "保存して接続", "Save and connect";
     Authorizing => "Discord で承認してください。", "Approve the request in Discord.";
-    Detector => "録音の検出方法", "Recording detection";
-    Wasapi => "マイクの使用状況", "Microphone activity";
-    SonioxLog => "Soniox ログ", "Soniox log";
     WatchProcesses => "監視するアプリ", "Apps to monitor";
     Presets => "プリセット", "Presets";
     Executable => "実行ファイル名", "Executable name";
@@ -124,7 +118,7 @@ translations! {
     InvalidProcess => "監視できる実行ファイル名を入力してください。", "Enter a supported executable name.";
     Duplicate => "このアプリは登録済みです。", "This app is already listed.";
     Limit => "登録できるアプリは64件までです。", "You can add up to 64 apps.";
-    InvalidConfig => "設定を読み込めません。内容を確認してください。", "Could not load settings. Check the configuration file.";
+    InvalidConfig => "設定を読み込めません。保存すると元の設定をバックアップしてから置き換えます。", "Cannot load settings. Saving backs up the original file before replacing it.";
     SaveFailed => "設定を保存できませんでした。", "Could not save settings.";
     ProbeFailed => "マイクの使用状況を取得できませんでした。", "Could not detect microphone activity.";
     ReplaceStartup => "別の場所のアプリが自動起動に登録されています。登録を変更しますか？", "A different copy is registered at startup. Replace it?";
@@ -163,7 +157,6 @@ mod tests {
                 Paused,
                 RestoreUnconfirmed,
                 Reauthorize,
-                LogUnavailable,
                 RegistryError,
                 CommandError,
             ] {

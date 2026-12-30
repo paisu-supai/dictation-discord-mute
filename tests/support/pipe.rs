@@ -3,8 +3,8 @@ use crate::{
     discord_rpc::Rpc,
     logging::Log,
     pipe::{Pipe, frame},
-    soniox::Tail,
     state::*,
+    wasapi::{Change, Key, Origin, RecordingReport, WasapiTracker},
     wide,
     wincred::Secret,
 };
@@ -127,17 +127,14 @@ struct Harness {
     output: std::sync::mpsc::Receiver<String>,
     f: File,
     c: Controller,
-    tail: Tail,
-    path: std::path::PathBuf,
+    tracker: WasapiTracker,
+    report: RecordingReport,
     dir: tempfile::TempDir,
 }
 impl Harness {
     fn new(settings: Value) -> Self {
         let (mut f, p) = pair();
         let dir = tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
-        let path = dir.path().join("Soniox.log");
-        File::create(&path).unwrap();
-        let tail = Tail::new(path.clone()).unwrap();
         let mut rpc = Rpc::new("1".into(), ControlMode::Rpc, dir.path().into())
             .with_access(Secret::parse(b"mock").unwrap(), 999999);
         let (tx, output) = std::sync::mpsc::channel();
@@ -150,8 +147,8 @@ impl Harness {
             f,
             c: Controller::new(ControlMode::Rpc, 100),
             dir,
-            path,
-            tail,
+            tracker: WasapiTracker::default(),
+            report: RecordingReport::default(),
         };
         h.sync(settings);
         h
@@ -199,20 +196,28 @@ impl Harness {
         let req = self.request(cmd);
         self.send(json!({"cmd":cmd,"nonce":req["nonce"],"data":data}))
     }
-    fn log(&mut self, t: u64, on: bool) {
-        let s = if on {
-            "[DICTATION]: Recording started event received\n"
-        } else {
-            "[soniox_lib::commands::shortcut::logic] Recording stopped, emitting event\n"
-        };
-        fs::OpenOptions::new()
-            .append(true)
-            .open(&self.path)
+    fn batch(&mut self, changes: &[(Origin, bool)]) -> DetectorEvent {
+        let event =
+            self.tracker.batch(changes.iter().map(|&(origin, on)| {
+                Change::Session(Key("mic".into(), "session".into()), origin, on)
+            }));
+        self.report.observe(event);
+        self.report
+            .update(Instant::now(), Some(self.tracker.recording()))
             .unwrap()
-            .write_all(s.as_bytes())
-            .unwrap();
-        assert_eq!(self.tail.poll(t).unwrap(), Some(on));
-        self.apply(t, Event::Recording(on))
+    }
+    fn recording(&mut self, t: u64, on: bool) {
+        let origin = if on { Origin::Created } else { Origin::State };
+        let event = self.batch(&[(origin, on)]);
+        assert_eq!(
+            event,
+            if on {
+                DetectorEvent::Started
+            } else {
+                DetectorEvent::Stopped
+            }
+        );
+        self.apply(t, event.into());
     }
     fn change(&mut self, on: bool) {
         let req = self.request("SET_VOICE_SETTINGS");
@@ -223,19 +228,19 @@ impl Harness {
     }
 }
 #[test]
-fn bdd01_bdd06_bdd09_real_log_to_pipe() {
+fn bdd01_bdd06_bdd09_wasapi_to_pipe() {
     let mut h = Harness::new(json!({"mute":false,"deaf":false}));
-    h.log(2, true);
+    h.recording(2, true);
     h.change(true);
     h.wait(|h| matches!(h.c.ownership, MuteOwnership::Owned { .. }));
     let stages = h.output.try_iter().collect::<Vec<_>>().join("\n");
     assert!(stages.contains("SET_VOICE_SETTINGS ok"));
     assert!(stages.contains("VOICE_SETTINGS_UPDATE ok"));
-    h.log(10, false);
-    h.log(40, true);
+    h.recording(10, false);
+    h.recording(40, true);
     h.apply(120, Event::Tick);
     assert!(matches!(h.c.ownership, MuteOwnership::Owned { .. }));
-    h.log(130, false);
+    h.recording(130, false);
     h.apply(229, Event::Tick);
     assert!(matches!(h.c.ownership, MuteOwnership::PendingUnmute { .. }));
     h.apply(230, Event::Tick);
@@ -247,8 +252,8 @@ fn bdd01_bdd06_bdd09_real_log_to_pipe() {
 fn bdd02_existing_mute() {
     for deaf in [true, false] {
         let mut h = Harness::new(json!({"mute":true,"deaf":deaf}));
-        h.log(2, true);
-        h.log(3, false);
+        h.recording(2, true);
+        h.recording(3, false);
         h.apply(200, Event::Tick);
         assert_eq!(h.c.ownership, MuteOwnership::None);
         assert_eq!(available(&h.f), 0)
@@ -257,8 +262,8 @@ fn bdd02_existing_mute() {
 #[test]
 fn bdd03_stop_before_response() {
     let mut h = Harness::new(json!({"mute":false,"deaf":false}));
-    h.log(2, true);
-    h.log(3, false);
+    h.recording(2, true);
+    h.recording(3, false);
     h.change(true);
     h.change(false);
     h.wait(|h| h.c.ownership == MuteOwnership::None)
@@ -266,7 +271,7 @@ fn bdd03_stop_before_response() {
 #[test]
 fn bdd18_no_secret_in_diagnostics() {
     let mut h = Harness::new(json!({"mute":false,"deaf":false}));
-    h.log(2, true);
+    h.recording(2, true);
     let req = h.request("SET_VOICE_SETTINGS");
     let secret = "secret-do-not-log";
     h.send(json!({"evt":"ERROR","cmd":req["cmd"],"nonce":req["nonce"],"data":{"message":secret}}));
@@ -291,7 +296,7 @@ fn bdd18_no_secret_in_diagnostics() {
             .unwrap()
             .contains("RestoreUnconfirmed")
     );
-    Config::load(&root.join("config.toml"), root).unwrap();
+    Config::load(&root.join("config.toml")).unwrap();
     for entry in fs::read_dir(root).unwrap() {
         assert!(
             !fs::read_to_string(entry.unwrap().path())
@@ -304,7 +309,7 @@ fn bdd18_no_secret_in_diagnostics() {
 fn bdd08_delayed_reply_after_reconnect() {
     let settings = json!({"mute":false,"deaf":false});
     let mut h = Harness::new(settings.clone());
-    h.log(2, true);
+    h.recording(2, true);
     let previous = h.request("SET_VOICE_SETTINGS");
     h.rpc.reset(3, false);
     h.apply(3, Event::Discord(1, Update::Disconnected));
@@ -417,7 +422,7 @@ fn bdd27_offline_backoff_reconnect_without_authorize() {
 #[test]
 fn bdd26_shutdown_restores_and_waits_for_save() {
     let mut h = Harness::new(json!({"mute":false,"deaf":false}));
-    h.log(1, true);
+    h.recording(1, true);
     h.change(true);
     h.wait(|h| matches!(h.c.ownership, MuteOwnership::Owned { .. }));
     let (tx, rx) = std::sync::mpsc::channel();
@@ -451,7 +456,7 @@ fn bdd26_shutdown_restores_and_waits_for_save() {
 #[test]
 fn bdd29_owned_manual_unmute_then_same_batch_restart() {
     let mut h = Harness::new(json!({"mute":false,"deaf":false}));
-    h.log(1, true);
+    h.recording(1, true);
     h.change(true);
     h.wait(|h| matches!(h.c.ownership, MuteOwnership::Owned { .. }));
     h.send(
@@ -459,11 +464,9 @@ fn bdd29_owned_manual_unmute_then_same_batch_restart() {
     );
     h.wait(|h| h.c.ownership == MuteOwnership::None);
     assert_eq!(available(&h.f), 0);
-    fs::OpenOptions::new().append(true).open(&h.path).unwrap().write_all(
-        b"[soniox_lib::commands::shortcut::logic] Recording stopped, emitting event\n[soniox_lib::commands::shortcut::logic] Recording started, emitting event\n"
-    ).unwrap();
-    let on = h.tail.poll(10).unwrap().unwrap();
-    h.apply(10, Event::Recording(on));
+    let restart = h.batch(&[(Origin::State, false), (Origin::State, true)]);
+    assert_eq!(restart, DetectorEvent::Restarted);
+    h.apply(10, restart.into());
     h.change(true);
     h.wait(|h| matches!(h.c.ownership, MuteOwnership::Owned { .. }));
 }

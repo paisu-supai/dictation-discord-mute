@@ -97,13 +97,13 @@ fn run(probe: bool) -> std::io::Result<()> {
     let log_path = root.join("app.log");
     let mut log = Log::new(log_path.clone());
     log.write(Status::Starting);
-    let (mut cfg, mut detector, mut recovery) = startup(&path, &local, probe, Detector::new)?;
+    let (mut cfg, mut detector, mut recovery) = startup(&path, probe, Detector::new)?;
     if probe && cfg.discord_rpc.client_id.is_empty() {
         println!("Configure discord_rpc.client_id first.");
         return Ok(());
     }
     let setup = cfg.discord_rpc.client_id.is_empty();
-    let (menu, window) = tray::start(path.clone(), local.clone(), recovery, setup, probe);
+    let (menu, window) = tray::start(path.clone(), recovery, setup, probe);
     let (tx, commands) = mpsc::channel();
     if probe {
         println!(
@@ -232,11 +232,7 @@ fn run(probe: bool) -> std::io::Result<()> {
             if !matches!(event, Event::Tick) {
                 apply(event, &mut state, &mut rpc);
             }
-            for change in detector.poll(
-                &cfg,
-                now,
-                (reload_pending.is_some() || login_pending) && state.idle(),
-            ) {
+            for change in detector.poll() {
                 apply(change.into(), &mut state, &mut rpc);
             }
             apply(Event::Tick, &mut state, &mut rpc);
@@ -259,8 +255,6 @@ fn run(probe: bool) -> std::io::Result<()> {
                 Reauthorize
             } else if state.paused {
                 Paused
-            } else if detector.log_missing() {
-                LogUnavailable
             } else if matches!(
                 state.ownership,
                 MuteOwnership::Owned { .. } | MuteOwnership::PendingUnmute { .. }
@@ -295,8 +289,8 @@ fn run(probe: bool) -> std::io::Result<()> {
                 if reason == Reason::Applying {
                     reload_pending = None;
                     let mut message = system_lang().text(Text::InvalidConfig);
-                    if let Ok(next) = Config::load(&path, &local) {
-                        match apply_config(&mut cfg, &mut detector, &mut recovery, next, probe) {
+                    if let Ok(next) = Config::load(&path) {
+                        match apply_config(&mut cfg, &mut detector, &mut recovery, next) {
                             Ok(()) => {
                                 tray::publish(ApplyState::Applied { generation }, recovery);
                                 break;
@@ -346,15 +340,14 @@ fn probe_report((voice, ownership, status): (&DiscordVoiceState, &MuteOwnership,
 
 fn startup(
     path: &Path,
-    local: &Path,
     probe: bool,
     create: impl FnOnce(&Config, bool) -> std::io::Result<Detector>,
 ) -> std::io::Result<(Config, Detector, Option<Text>)> {
-    let cfg = match Config::load(path, local) {
+    let cfg = match Config::load(path) {
         Ok(cfg) => cfg,
         Err(_) if !probe => {
             return Ok((
-                Config::default_for(local),
+                Config::default(),
                 Detector::inactive(false),
                 Some(Text::InvalidConfig),
             ));
@@ -373,21 +366,28 @@ fn apply_config(
     detector: &mut Detector,
     recovery: &mut Option<Text>,
     next: Config,
-    probe: bool,
 ) -> Result<(), &'static str> {
-    if recovery.is_some() {
-        *detector =
-            Detector::new(&next, probe).map_err(|_| system_lang().text(Text::StartupFailed))?;
-        *recovery = None;
-    } else {
-        detector.reload(cfg, &next).map_err(|_| {
+    apply_config_with(cfg, recovery, next, |next| detector.reload(next))
+}
+
+fn apply_config_with(
+    cfg: &mut Config,
+    recovery: &mut Option<Text>,
+    next: Config,
+    reload: impl FnOnce(&Config) -> std::io::Result<()>,
+) -> Result<(), &'static str> {
+    reload(&next).map_err(|_| {
+        if recovery.is_some() {
+            system_lang().text(Text::StartupFailed)
+        } else {
             tray::tr(
                 "保存済み・旧設定で稼働中。再試行できます。",
                 "Saved. Using previous settings. Retry when ready.",
             )
-        })?;
-    }
+        }
+    })?;
     *cfg = next;
+    *recovery = None;
     Ok(())
 }
 
@@ -437,33 +437,44 @@ mod tests {
     }
     #[test]
     fn failed_apply_keeps_rpc_polling_and_preserves_startup_recovery() {
-        let dir = tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
-        let mut cfg = Config::default_for(dir.path());
-        cfg.detector = dictation_discord_mute::config::DetectorKind::SonioxLog;
-        let path = dir.path().join("Soniox.log");
-        cfg.soniox.log_path = path.clone();
-        let mut invalid = cfg.clone();
-        invalid.soniox.log_path = dir.path().to_owned();
-        let mut detector = Detector::new(&cfg, false).unwrap();
-        let mut recovery = None;
-        assert!(
-            apply_config(
-                &mut cfg,
-                &mut detector,
-                &mut recovery,
-                invalid.clone(),
-                false
-            )
-            .is_err()
-        );
-        assert!(recovery.is_none());
-        assert_eq!(cfg.soniox.log_path, path);
+        for reason in [None, Some(Text::InvalidConfig), Some(Text::StartupFailed)] {
+            let mut cfg = Config::default();
+            let mut recovery = reason;
+            let next = Config {
+                unmute_delay_ms: 700,
+                ..Config::default()
+            };
+            assert!(
+                apply_config_with(&mut cfg, &mut recovery, next, |_| Err(
+                    std::io::Error::other("device")
+                ))
+                .is_err()
+            );
+            assert_eq!(recovery, reason);
+            assert_eq!(cfg.unmute_delay_ms, 100);
+        }
+    }
 
-        let mut detector = Detector::inactive(false);
-        recovery = Some(Text::InvalidConfig);
-        assert!(apply_config(&mut cfg, &mut detector, &mut recovery, invalid, false).is_err());
-        assert_eq!(recovery, Some(Text::InvalidConfig));
-        assert_eq!(cfg.soniox.log_path, path);
+    #[test]
+    fn successful_apply_clears_recovery_and_discards_stale_events() {
+        for reason in [None, Some(Text::StartupFailed)] {
+            let mut cfg = Config::default();
+            let mut recovery = reason;
+            let mut detector = if reason.is_some() {
+                Detector::inactive(true)
+            } else {
+                Detector::new(&cfg, true).unwrap()
+            };
+            detector.enqueue(DetectorEvent::Stopped);
+            let next = Config {
+                unmute_delay_ms: 700,
+                ..Config::default()
+            };
+            apply_config(&mut cfg, &mut detector, &mut recovery, next).unwrap();
+            assert_eq!(cfg.unmute_delay_ms, 700);
+            assert_eq!(recovery, None);
+            assert!(detector.poll().next().is_none());
+        }
     }
     #[test]
     fn recovery_preserves_corrupt_and_unstartable_settings() {
@@ -471,16 +482,14 @@ mod tests {
         let root = dir.path();
         let path = root.join("config.toml");
         fs::write(&path, "broken = [").unwrap();
-        let (_, _, reason) = startup(&path, root, false, |_, _| panic!()).unwrap();
+        let (_, _, reason) = startup(&path, false, |_, _| panic!()).unwrap();
         assert_eq!(reason, Some(Text::InvalidConfig));
         assert_eq!(fs::read_to_string(&path).unwrap(), "broken = [");
-        assert!(startup(&path, root, true, |_, _| panic!()).is_err());
-        Config::default_for(root).save(&path, root).unwrap();
+        assert!(startup(&path, true, |_, _| panic!()).is_err());
+        Config::default().save(&path).unwrap();
         let original = fs::read(&path).unwrap();
-        let (_, _, reason) = startup(&path, root, false, |_, _| {
-            Err(std::io::Error::other("device"))
-        })
-        .unwrap();
+        let (_, _, reason) =
+            startup(&path, false, |_, _| Err(std::io::Error::other("device"))).unwrap();
         assert_eq!(reason, Some(Text::StartupFailed));
         assert_eq!(fs::read(&path).unwrap(), original);
     }

@@ -314,7 +314,6 @@ impl Drop for Apartment {
 }
 pub fn start(
     path: PathBuf,
-    local: PathBuf,
     recovery: Option<Text>,
     setup: bool,
     probe: bool,
@@ -330,7 +329,7 @@ pub fn start(
         .then(|| Apartment);
         if !probe {
             SHOW.set(open_message()).unwrap();
-            settings_ui::init(path, local);
+            settings_ui::init(path);
         }
         let instance = GetModuleHandleW(null());
         let class = w!("DictationDiscordMute");

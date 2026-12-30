@@ -17,7 +17,6 @@ pub enum Status {
     Paused,
     RestoreUnconfirmed,
     Reauthorize,
-    LogUnavailable,
     RegistryError,
     CommandError,
 }
@@ -35,7 +34,6 @@ impl Status {
             Paused => "一時停止中",
             RestoreUnconfirmed => "ミュート復元未確認",
             Reauthorize => "Discord 再認証が必要です",
-            LogUnavailable => "Soniox ログを開けません",
             RegistryError => "自動起動の変更に失敗しました",
             CommandError => "ミュート操作に失敗しました",
         }

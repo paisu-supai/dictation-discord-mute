@@ -9,7 +9,6 @@ pub mod keybind;
 pub mod logging;
 pub mod pipe;
 pub mod settings_model;
-pub mod soniox;
 pub mod state;
 pub mod wincred;
 
