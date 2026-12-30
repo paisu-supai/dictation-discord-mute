@@ -296,32 +296,12 @@ fn run(probe: bool) -> std::io::Result<()> {
                     reload_pending = None;
                     let mut message = system_lang().text(Text::InvalidConfig);
                     if let Ok(next) = Config::load(&path, &local) {
-                        let result = if recovery.is_some() {
-                            Detector::new(&next, probe).map(|new| {
-                                detector = new;
-                                true
-                            })
-                        } else {
-                            detector.reload(&cfg, &next)
-                        };
-                        match result {
-                            Ok(true) => {
-                                cfg = next;
-                                recovery = None;
+                        match apply_config(&mut cfg, &mut detector, &mut recovery, next, probe) {
+                            Ok(()) => {
                                 tray::publish(ApplyState::Applied { generation }, recovery);
                                 break;
                             }
-                            Ok(false) => {
-                                message = tray::tr(
-                                    "保存済み・旧設定で稼働中。再試行できます。",
-                                    "Saved. Using previous settings. Retry when ready.",
-                                )
-                            }
-                            Err(_) => {
-                                detector = Detector::inactive(false);
-                                recovery = Some(Text::StartupFailed);
-                                message = system_lang().text(Text::StartupFailed);
-                            }
+                            Err(error) => message = error,
                         }
                     }
                     log.write(Status::InvalidConfig);
@@ -388,6 +368,29 @@ fn startup(
     }
 }
 
+fn apply_config(
+    cfg: &mut Config,
+    detector: &mut Detector,
+    recovery: &mut Option<Text>,
+    next: Config,
+    probe: bool,
+) -> Result<(), &'static str> {
+    if recovery.is_some() {
+        *detector =
+            Detector::new(&next, probe).map_err(|_| system_lang().text(Text::StartupFailed))?;
+        *recovery = None;
+    } else {
+        detector.reload(cfg, &next).map_err(|_| {
+            tray::tr(
+                "保存済み・旧設定で稼働中。再試行できます。",
+                "Saved. Using previous settings. Retry when ready.",
+            )
+        })?;
+    }
+    *cfg = next;
+    Ok(())
+}
+
 fn take_login(pending: &mut bool, state: &Controller) -> bool {
     state.idle() && std::mem::take(pending)
 }
@@ -431,6 +434,36 @@ mod tests {
         let state = Controller::new(ControlMode::Rpc, 100);
         assert_eq!(pending_reason(&state, true), Reason::Authorizing);
         assert_eq!(pending_reason(&state, false), Reason::Applying);
+    }
+    #[test]
+    fn failed_apply_keeps_rpc_polling_and_preserves_startup_recovery() {
+        let dir = tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
+        let mut cfg = Config::default_for(dir.path());
+        cfg.detector = dictation_discord_mute::config::DetectorKind::SonioxLog;
+        let path = dir.path().join("Soniox.log");
+        cfg.soniox.log_path = path.clone();
+        let mut invalid = cfg.clone();
+        invalid.soniox.log_path = dir.path().to_owned();
+        let mut detector = Detector::new(&cfg, false).unwrap();
+        let mut recovery = None;
+        assert!(
+            apply_config(
+                &mut cfg,
+                &mut detector,
+                &mut recovery,
+                invalid.clone(),
+                false
+            )
+            .is_err()
+        );
+        assert!(recovery.is_none());
+        assert_eq!(cfg.soniox.log_path, path);
+
+        let mut detector = Detector::inactive(false);
+        recovery = Some(Text::InvalidConfig);
+        assert!(apply_config(&mut cfg, &mut detector, &mut recovery, invalid, false).is_err());
+        assert_eq!(recovery, Some(Text::InvalidConfig));
+        assert_eq!(cfg.soniox.log_path, path);
     }
     #[test]
     fn recovery_preserves_corrupt_and_unstartable_settings() {

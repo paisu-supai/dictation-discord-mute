@@ -115,7 +115,7 @@ pub struct Detector {
 impl Detector {
     pub fn new(cfg: &Config, rpc_probe: bool) -> io::Result<Self> {
         let mut detector = Self::inactive(rpc_probe);
-        detector.start(cfg)?;
+        detector.reload(cfg, cfg)?;
         Ok(detector)
     }
     pub fn inactive(rpc_probe: bool) -> Self {
@@ -129,51 +129,48 @@ impl Detector {
             rpc_probe,
         }
     }
-    fn start(&mut self, cfg: &Config) -> io::Result<()> {
-        self.generation += 1;
+    pub fn reload(&mut self, old: &Config, next: &Config) -> io::Result<()> {
+        let next_gen = self.generation + 1;
         if self.rpc_probe {
+            self.generation = next_gen;
             return Ok(());
         }
-        match cfg.detector {
+        let (worker, log) = match next.detector {
             DetectorKind::Wasapi => {
-                let generation = self.generation;
                 let tx = self.tx.clone();
-                self.worker = Some(Worker::start(
-                    cfg.wasapi.watch_processes.clone(),
-                    if generation == 1 {
+                let worker = Worker::start(
+                    next.wasapi.watch_processes.clone(),
+                    if next_gen == 1 {
                         wasapi::Origin::Cold
                     } else {
                         wasapi::Origin::Resync
                     },
                     move |event| {
-                        let _ = tx.send((generation, event));
+                        let _ = tx.send((next_gen, event));
                     },
-                )?);
-                self.log = LogWatch::default();
+                )?;
+                (Some(worker), LogWatch::default())
             }
             DetectorKind::SonioxLog => {
-                if self.log.tail.is_none() {
-                    self.log.tail = Some(Tail::new(cfg.soniox.log_path.clone())?);
-                }
-                self.log.next_poll = 0;
+                let log = if old.soniox.log_path == next.soniox.log_path && self.log.tail.is_some()
+                {
+                    std::mem::take(&mut self.log)
+                } else {
+                    LogWatch {
+                        tail: Some(Tail::new(next.soniox.log_path.clone())?),
+                        ..LogWatch::default()
+                    }
+                };
+                (None, log)
             }
+        };
+        self.generation = next_gen;
+        self.log = log;
+        self.log.next_poll = 0;
+        if let Some(mut previous) = std::mem::replace(&mut self.worker, worker) {
+            let _ = previous.stop();
         }
         Ok(())
-    }
-    pub fn reload(&mut self, old: &Config, next: &Config) -> io::Result<bool> {
-        if let Some(mut worker) = self.worker.take() {
-            worker.stop()?
-        }
-        let saved =
-            (old.soniox.log_path != next.soniox.log_path).then(|| std::mem::take(&mut self.log));
-        if self.start(next).is_ok() {
-            return Ok(true);
-        }
-        if let Some(log) = saved {
-            self.log = log
-        }
-        self.start(old)?;
-        Ok(false)
     }
     pub fn wake(&self) {
         if let Some(worker) = &self.worker {
@@ -401,7 +398,7 @@ mod tests {
     }
 
     #[test]
-    fn failed_reload_recovers_tail_and_discards_old_generation() {
+    fn failed_reload_keeps_log_position_and_queued_events() {
         let dir = tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
         let root = dir.path();
         let mut cfg = Config::load(&root.join("config.toml"), root).unwrap();
@@ -413,17 +410,66 @@ mod tests {
             .tx
             .send((detector.generation, DetectorEvent::Stopped))
             .unwrap();
-        writeln!(
-            file,
-            "[soniox_lib::commands::shortcut::logic] Recording started, emitting event"
-        )
-        .unwrap();
+        write!(file, "[soniox_lib::commands::shortcut::logic] ").unwrap();
         let mut invalid = cfg.clone();
         invalid.soniox.log_path = root.to_owned();
-        assert!(!detector.reload(&cfg, &invalid).unwrap());
+        let generation = detector.generation;
+        assert!(detector.reload(&cfg, &invalid).is_err());
+        assert_eq!(detector.generation, generation);
+        assert!(detector.log.tail.is_some());
+        writeln!(file, "Recording started, emitting event").unwrap();
         assert_eq!(
             detector.poll(&cfg, 100, true).collect::<Vec<_>>(),
-            [DetectorEvent::Started]
+            [DetectorEvent::Stopped, DetectorEvent::Started]
         );
+    }
+
+    #[test]
+    fn failed_reload_keeps_wasapi_worker_and_generation() {
+        let dir = tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
+        let mut cfg = Config::default_for(dir.path());
+        cfg.detector = DetectorKind::Wasapi;
+        let mut detector = Detector::inactive(false);
+        let generation = 1;
+        detector.generation = generation;
+        let (commands, rx) = mpsc::channel();
+        let tx = detector.tx.clone();
+        let thread = thread::spawn(move || {
+            if matches!(rx.recv(), Ok(Command::Resync)) {
+                tx.send((generation, DetectorEvent::Started)).unwrap();
+            }
+        });
+        detector.worker = Some(Worker {
+            commands,
+            thread: Some(thread),
+        });
+        let mut invalid = cfg.clone();
+        invalid.detector = DetectorKind::SonioxLog;
+        invalid.soniox.log_path = dir.path().to_owned();
+        assert!(detector.reload(&cfg, &invalid).is_err());
+        assert_eq!(detector.generation, generation);
+        detector.wake();
+        detector.worker.as_mut().unwrap().stop().unwrap();
+        assert_eq!(
+            detector.poll(&cfg, 100, false).next(),
+            Some(DetectorEvent::Started)
+        );
+    }
+
+    #[test]
+    fn successful_reload_discards_old_generation() {
+        let dir = tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
+        let mut cfg = Config::default_for(dir.path());
+        cfg.detector = DetectorKind::SonioxLog;
+        cfg.soniox.log_path = dir.path().join("Soniox.log");
+        let mut detector = Detector::new(&cfg, false).unwrap();
+        let generation = detector.generation;
+        detector
+            .tx
+            .send((generation, DetectorEvent::Stopped))
+            .unwrap();
+        detector.reload(&cfg, &cfg).unwrap();
+        assert_eq!(detector.generation, generation + 1);
+        assert!(detector.poll(&cfg, 100, true).next().is_none());
     }
 }

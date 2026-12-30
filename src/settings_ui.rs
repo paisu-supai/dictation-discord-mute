@@ -784,6 +784,9 @@ impl Ui {
         }
     }
     fn save(&self) {
+        if tray::snapshot().apply.pending() {
+            return;
+        }
         let (path, local) = PATHS.get().unwrap();
         let mut cfg = self.config.borrow().clone();
         cfg.detector = if self.checked(WASAPI) {
@@ -1003,6 +1006,17 @@ fn copy_redirect(h: HWND) -> bool {
     }
     let data = wide("https://127.0.0.1");
     unsafe {
+        let mem = GlobalAlloc(GMEM_MOVEABLE, data.len() * 2);
+        if mem.is_null() {
+            return false;
+        }
+        let ptr = GlobalLock(mem).cast::<u16>();
+        if ptr.is_null() {
+            GlobalFree(mem);
+            return false;
+        }
+        ptr.copy_from_nonoverlapping(data.as_ptr(), data.len());
+        GlobalUnlock(mem);
         for attempt in 0..5 {
             if OpenClipboard(h) == 0 {
                 if attempt < 4 {
@@ -1011,24 +1025,12 @@ fn copy_redirect(h: HWND) -> bool {
                 continue;
             }
             let _guard = Clipboard;
-            if EmptyClipboard() == 0 {
-                return false;
+            if EmptyClipboard() != 0 && !SetClipboardData(CF_UNICODETEXT as u32, mem).is_null() {
+                return true;
             }
-            let mem = GlobalAlloc(GMEM_MOVEABLE, data.len() * 2);
-            if mem.is_null() {
-                return false;
-            }
-            let ptr = GlobalLock(mem).cast::<u16>();
-            if !ptr.is_null() {
-                ptr.copy_from_nonoverlapping(data.as_ptr(), data.len());
-                GlobalUnlock(mem);
-                if !SetClipboardData(CF_UNICODETEXT as u32, mem).is_null() {
-                    return true;
-                }
-            }
-            GlobalFree(mem);
-            return false;
+            break;
         }
+        GlobalFree(mem);
     }
     false
 }

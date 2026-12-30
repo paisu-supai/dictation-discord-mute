@@ -151,10 +151,8 @@ pub fn show_existing() {
     unsafe {
         let msg = open_message();
         let hwnd = FindWindowW(w!("DictationDiscordMute"), null());
-        if hwnd.is_null() {
+        if hwnd.is_null() || msg == 0 || PostMessageW(hwnd, msg, 0, 0) == 0 {
             message(tr("すでに起動しています。", "Already running."));
-        } else if msg != 0 {
-            PostMessageW(hwnd, msg, 0, 0);
         }
     }
 }
