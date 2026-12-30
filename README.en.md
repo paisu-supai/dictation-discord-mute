@@ -60,7 +60,7 @@ client_id = ""
 
 ## Choose a detector and mute control
 
-Set `watch_processes` to 1–64 executable names. ASCII case and the `.exe` suffix are optional. Spaces, paths and Discord executables are invalid. When several sessions are active, the release delay starts after the last one stops. Set `unmute_delay_ms` to 0–5000 milliseconds.
+Set `watch_processes` to 1–64 executable names. ASCII case and the `.exe` suffix are optional. Names may contain internal ASCII spaces as in `Wispr Flow.exe`, but leading or trailing spaces, other whitespace, control characters, paths and Discord executables are invalid. When several sessions are active, the release delay starts after the last one stops. Set `unmute_delay_ms` to 0–5000 milliseconds.
 
 To distinguish Soniox dictation from Smart Scribe, use `detector = "soniox_log"`. The app follows new entries in the Soniox log. In `[soniox]`, omit `log_path` or leave it empty to use `%LOCALAPPDATA%\com.soniox.sonioxdesktop\logs\Soniox.log`. Custom paths must be absolute. Set `poll_interval_ms` to 10–500 milliseconds (default 15).
 

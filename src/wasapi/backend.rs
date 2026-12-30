@@ -223,6 +223,7 @@ struct Monitor<'a> {
     endpoints: HashMap<String, Endpoint>,
     devices: IMMDeviceEnumerator,
     client: IMMNotificationClient,
+    registered_client: bool,
     names: &'a [String],
     probe: Option<bool>,
     serial: u64,
@@ -237,10 +238,12 @@ impl Drop for Monitor<'_> {
         for e in self.endpoints.values() {
             e.unregister()
         }
-        unsafe {
-            let _ = self
-                .devices
-                .UnregisterEndpointNotificationCallback(&self.client);
+        if self.registered_client {
+            unsafe {
+                let _ = self
+                    .devices
+                    .UnregisterEndpointNotificationCallback(&self.client);
+            }
         }
         for notice in self.rx.try_iter() {
             drop(notice)
@@ -258,7 +261,6 @@ impl<'a> Monitor<'a> {
         unsafe {
             let devices: IMMDeviceEnumerator =
                 CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-            devices.RegisterEndpointNotificationCallback(&client)?;
             let mut monitor = Self {
                 tx,
                 rx,
@@ -266,12 +268,17 @@ impl<'a> Monitor<'a> {
                 endpoints: HashMap::new(),
                 devices,
                 client,
+                registered_client: false,
                 names,
                 probe,
                 serial: 0,
                 changes: vec![],
                 _apartment: apartment,
             };
+            monitor
+                .devices
+                .RegisterEndpointNotificationCallback(&monitor.client)?;
+            monitor.registered_client = true;
             monitor.enumerate(origin)?;
             Ok(monitor)
         }
@@ -380,6 +387,7 @@ impl<'a> Monitor<'a> {
             } else {
                 println!("{label:8} {pid:6} {name}  {}", key.0)
             }
+            let _ = std::io::Write::flush(&mut std::io::stdout());
         }
         s.state = Some(state);
         if expired {
@@ -453,6 +461,65 @@ impl Drop for Apartment {
     }
 }
 
+const GRACE: Duration = Duration::from_secs(3);
+
+#[derive(Default)]
+pub struct RecordingReport {
+    reported: bool,
+    interrupted: bool,
+    unhealthy_since: Option<Instant>,
+    hold_until: Option<Instant>,
+}
+impl RecordingReport {
+    pub fn hold(&mut self, now: Instant) {
+        self.hold_until = Some(now + GRACE);
+    }
+    pub fn observe(&mut self, event: Option<DetectorEvent>) {
+        use DetectorEvent::*;
+        self.interrupted |= self.reported && matches!(event, Some(Stopped | Restarted));
+    }
+    pub fn update(&mut self, now: Instant, recording: Option<bool>) -> Option<DetectorEvent> {
+        use DetectorEvent::*;
+        let active = match recording {
+            None => {
+                let since = *self.unhealthy_since.get_or_insert(now);
+                if now.duration_since(since) < GRACE {
+                    return None;
+                }
+                false
+            }
+            Some(active) => {
+                if self.unhealthy_since.take().is_some() && self.reported {
+                    self.hold(now);
+                }
+                if self.reported && !active && self.hold_until.is_some_and(|until| now < until) {
+                    self.interrupted = true;
+                    return None;
+                }
+                active
+            }
+        };
+        let event = match (self.reported, active, self.interrupted) {
+            (true, false, _) => Some(Stopped),
+            (false, true, _) => Some(Started),
+            (true, true, true) => Some(Restarted),
+            _ => None,
+        };
+        self.reported = active;
+        self.interrupted = false;
+        event
+    }
+    fn retry_delay(&self, now: Instant) -> Duration {
+        let retry = Duration::from_millis(500);
+        if self.reported
+            && let Some(since) = self.unhealthy_since
+        {
+            return retry.min((since + GRACE).saturating_duration_since(now));
+        }
+        retry
+    }
+}
+
 pub fn watch(
     names: &[String],
     probe: Option<bool>,
@@ -461,35 +528,30 @@ pub fn watch(
     ready: Sender<()>,
     mut emit: impl FnMut(DetectorEvent),
 ) -> Result<()> {
-    let mut monitor = Some(Monitor::new(names, probe, initial)?);
-    let _ = ready.send(());
+    let mut first = Monitor::new(names, probe, initial)?;
     let mut tracker = WasapiTracker::default();
-    let mut reported = false;
-    let mut recovering = false;
+    tracker.batch(first.changes.drain(..));
+    let mut monitor = Some(first);
+    let _ = ready.send(());
+    let mut report = RecordingReport::default();
     let mut check = Instant::now();
-    let mut hold = Instant::now();
     loop {
         match commands.try_recv() {
             Ok(Command::Stop) | Err(mpsc::TryRecvError::Disconnected) => break,
-            Ok(Command::Resync) => {
-                recovering = reported;
-                monitor = None;
-            }
+            Ok(Command::Resync) => monitor = None,
             Err(mpsc::TryRecvError::Empty) => {}
         }
         if monitor.is_none() {
+            if let Some(event) = report.update(Instant::now(), None) {
+                emit(event);
+            }
             match Monitor::new(names, probe, Origin::Resync) {
-                Ok(next) => {
+                Ok(mut next) => {
+                    report.observe(tracker.resync(next.changes.drain(..)));
                     monitor = Some(next);
-                    tracker = WasapiTracker::default();
-                    hold = Instant::now() + Duration::from_secs(3);
                 }
-                Err(_) => match commands.recv_timeout(Duration::from_millis(500)) {
-                    Err(RecvTimeoutError::Timeout) => continue,
-                    Ok(Command::Resync) => {
-                        recovering = reported;
-                        continue;
-                    }
+                Err(_) => match commands.recv_timeout(report.retry_delay(Instant::now())) {
+                    Err(RecvTimeoutError::Timeout) | Ok(Command::Resync) => continue,
                     _ => break,
                 },
             }
@@ -499,35 +561,23 @@ pub fn watch(
         if due {
             check = Instant::now() + Duration::from_secs(1)
         }
-        match current.poll(due) {
+        let result = current.poll(due);
+        report.observe(tracker.batch(current.changes.drain(..)));
+        let now = Instant::now();
+        let recording = match result {
             Err(_) => {
                 monitor = None;
-                continue;
+                None
             }
-            Ok(true) => hold = Instant::now() + Duration::from_secs(3),
-            Ok(false) => {}
-        }
-        let event = tracker.batch(current.changes.drain(..));
-        let recording = tracker.recording();
-        if recovering && current.endpoints.is_empty() {
-            continue;
-        }
-        if recovering {
-            recovering = false;
-            hold = Instant::now() + Duration::from_secs(3);
-        }
-        if reported && !recording && Instant::now() < hold {
-            continue;
-        }
-        if recording != reported {
-            emit(if recording {
-                DetectorEvent::Started
-            } else {
-                DetectorEvent::Stopped
-            });
-            reported = recording;
-        } else if event == Some(DetectorEvent::Restarted) {
-            emit(DetectorEvent::Restarted)
+            Ok(removed) => {
+                if removed {
+                    report.hold(now);
+                }
+                (!current.endpoints.is_empty()).then(|| tracker.recording())
+            }
+        };
+        if let Some(event) = report.update(now, recording) {
+            emit(event);
         }
     }
     Ok(())

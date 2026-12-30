@@ -59,7 +59,7 @@ client_id = ""
 
 ## 検知と解除の設定
 
-`watch_processes` には実行ファイル名を 1〜64 件指定します。英字の大小は区別せず、`.exe` は省略できます。空白、パス、Discord 本体の名前は指定できません。複数の対象がマイクを使うと、すべて停止してから `unmute_delay_ms`（0〜5000 ミリ秒）後に解除します。
+`watch_processes` には実行ファイル名を 1〜64 件指定します。英字の大小は区別せず、`.exe` は省略できます。`Wispr Flow.exe` のように名前の途中に半角スペースを使えますが、前後の空白や半角スペース以外の空白、制御文字、パス、Discord 本体の名前は指定できません。複数の対象がマイクを使うと、すべて停止してから `unmute_delay_ms`（0〜5000 ミリ秒）後に解除します。
 
 Soniox の音声入力と Smart Scribe を区別したい場合は `detector = "soniox_log"` を選びます。監視対象はログの末尾に追加される音声入力の開始・停止の記録です。`[soniox]` の `log_path` を省略するか空にすると `%LOCALAPPDATA%\com.soniox.sonioxdesktop\logs\Soniox.log` を使います。変更する場合は絶対パスで指定します。`poll_interval_ms` は 10〜500 ミリ秒で、既定値は 15 です。
 

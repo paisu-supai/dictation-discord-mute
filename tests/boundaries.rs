@@ -92,7 +92,11 @@ fn detector_validation_and_switching() {
     };
     for bad in [
         "",
-        "a b",
+        " a",
+        "a ",
+        "a\u{7f}b",
+        "a\u{3000}b",
+        "a:b",
         "a\tb",
         "a/b",
         r"a\b",
@@ -110,7 +114,14 @@ fn detector_validation_and_switching() {
         assert!(reload(&cfg).is_err());
     }
     cfg.wasapi.watch_processes = vec!["GoOd".into(); 64];
-    assert_eq!(reload(&cfg).unwrap().wasapi.watch_processes[0], "good.exe");
+    assert_eq!(reload(&cfg).unwrap().wasapi.watch_processes, ["good.exe"]);
+    cfg.wasapi.watch_processes = ["Wispr Flow.exe", "Other", "Wispr Flow", "OTHER.EXE"]
+        .map(String::from)
+        .into();
+    assert_eq!(
+        reload(&cfg).unwrap().wasapi.watch_processes,
+        ["wispr flow.exe", "other.exe"]
+    );
     cfg.wasapi.watch_processes.clear();
     cfg.detector = DetectorKind::SonioxLog;
     assert_eq!(reload(&cfg).unwrap().detector, DetectorKind::SonioxLog);

@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashSet,
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
@@ -34,8 +35,11 @@ impl Default for Wasapi {
 }
 pub fn executable(name: &str) -> Option<String> {
     if name.is_empty()
-        || name.contains(['\\', '/', '\0', ':'])
-        || name.contains(char::is_whitespace)
+        || name.trim() != name
+        || name.contains(['\\', '/', ':'])
+        || name
+            .chars()
+            .any(|c| c.is_control() || (c.is_whitespace() && c != ' '))
     {
         return None;
     }
@@ -126,9 +130,11 @@ impl Config {
             if !(1..=64).contains(&names.len()) {
                 return Err(invalid());
             }
-            for name in names {
+            for name in names.iter_mut() {
                 *name = executable(name).ok_or_else(invalid)?;
             }
+            let mut seen = HashSet::new();
+            names.retain(|name| seen.insert(name.clone()));
         }
         let id = &cfg.discord_rpc.client_id;
         if cfg.unmute_delay_ms > 5000

@@ -36,12 +36,28 @@ impl WasapiTracker {
         self.0.values().any(|v| *v == Phase::Active)
     }
     pub fn batch(&mut self, changes: impl IntoIterator<Item = Change>) -> Option<DetectorEvent> {
+        self.apply(changes, false)
+    }
+    pub fn resync(&mut self, changes: impl IntoIterator<Item = Change>) -> Option<DetectorEvent> {
+        self.apply(changes, true)
+    }
+    fn apply(
+        &mut self,
+        changes: impl IntoIterator<Item = Change>,
+        replace: bool,
+    ) -> Option<DetectorEvent> {
         use Phase::*;
         let before = self.recording();
+        let mut previous = if replace {
+            std::mem::take(&mut self.0)
+        } else {
+            HashMap::new()
+        };
         let mut crossed = false;
         for change in changes {
             match change {
                 Change::Session(key, origin, on) => {
+                    let prior = previous.remove(&key);
                     let old = self.0.get(&key);
                     if origin == Origin::Cold && old.is_some() {
                         continue;
@@ -52,7 +68,9 @@ impl WasapiTracker {
                     let phase = if !on {
                         Inactive
                     } else if origin == Origin::Cold
-                        || (origin == Origin::State && old == Some(&PreexistingActive))
+                        || (origin == Origin::Resync && prior == Some(PreexistingActive))
+                        || (matches!(origin, Origin::State | Origin::Resync)
+                            && old == Some(&PreexistingActive))
                     {
                         PreexistingActive
                     } else {
@@ -61,11 +79,15 @@ impl WasapiTracker {
                     self.0.insert(key, phase);
                 }
                 Change::Removed(key) => {
+                    previous.remove(&key);
                     self.0.remove(&key);
                 }
-                Change::DeviceRemoved(device) => self.0.retain(|k, _| k.0 != device),
+                Change::DeviceRemoved(device) => {
+                    previous.retain(|k, _| k.0 != device);
+                    self.0.retain(|k, _| k.0 != device);
+                }
             }
-            crossed |= !self.recording();
+            crossed |= !replace && !self.recording();
         }
         match (before, self.recording(), crossed) {
             (false, true, _) => Some(DetectorEvent::Started),
@@ -76,4 +98,4 @@ impl WasapiTracker {
     }
 }
 mod backend;
-pub use backend::{Command, watch};
+pub use backend::{Command, RecordingReport, watch};
