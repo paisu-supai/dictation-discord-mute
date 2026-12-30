@@ -1,62 +1,71 @@
 # Dictation Discord Mute
 
-[English](README.en.md) · [MIT ライセンス](LICENSE)
+[English](README.en.md) · [MIT ライセンス](LICENSE) · [画像付きの手順を GitHub で見る](https://github.com/paisu-supai/dictation-discord-mute)
 
 Windows 10 / 11 で音声入力を始めると、Discord デスクトップ版で通話中の自分のマイクをミュートします。入力が終わると、このアプリが同じ通話でミュートしたと確認できた場合だけ解除します。先に手動でミュートしていれば、そのままです。入力中に手動で解除すると、次の入力まで自動でミュートしません。
 
 **話し始めの音声が一瞬、通話相手に届くことがあります。** 聞かれたくない内容を話すときは先に手動でミュートしてください。
 
-## ダウンロードと起動
+## ダウンロードから接続までの3ステップ
 
-### 配布元と ZIP の確認
+1. [Windows x64 版の ZIP](https://github.com/paisu-supai/dictation-discord-mute/releases/latest/download/dictation-discord-mute.zip) をダウンロードし、[配布元とハッシュを確認](#windows-の警告smartscreenと安全な確認手順)します。
+2. ZIP を右クリックして「すべて展開」を選び、今後も使うフォルダーに展開します。Discord デスクトップ版を起動してから、展開先の `dictation-discord-mute.exe` を開きます。
+3. 初回は設定画面が自動で開きます。左の[ステップ 1](#1-音声入力アプリを選ぶ) で音声入力アプリを選び、右の[ステップ 2](#2-discord-に自分用のアプリを登録する) で Client ID を入力して「保存して接続」を押します。
 
-1. GitHub の配布ページを開き、配布元が [paisu-supai/dictation-discord-mute](https://github.com/paisu-supai/dictation-discord-mute/releases/latest) であることを確認します。
-2. 同じリリースの「Assets」から [Windows x64 版の ZIP](https://github.com/paisu-supai/dictation-discord-mute/releases/latest/download/dictation-discord-mute.zip) と [SHA256SUMS.txt](https://github.com/paisu-supai/dictation-discord-mute/releases/latest/download/SHA256SUMS.txt) をダウンロードします。
-3. エクスプローラーで ZIP の保存先を開き、アドレスバーに `powershell` と入力して Enter キーを押します。開いた PowerShell で次のコマンドを実行します。
+![初回設定画面](docs/setup-overview.png)
+
+## Windows の警告（SmartScreen）と安全な確認手順
+
+実行ファイルに電子署名がないため、初回起動時に Windows Defender SmartScreen が「Windows によって PC が保護されました」と表示することがあります。警告の有無にかかわらず、起動前に次の手順で ZIP を確認してください。
+
+1. [GitHub の配布ページ](https://github.com/paisu-supai/dictation-discord-mute/releases/latest)で配布元が `paisu-supai/dictation-discord-mute` であることを確認します。ZIP と同じリリースの「Assets」から [SHA256SUMS.txt](https://github.com/paisu-supai/dictation-discord-mute/releases/latest/download/SHA256SUMS.txt) をダウンロードします。
+2. エクスプローラーで ZIP の保存先を開き、アドレスバーに `powershell` と入力して Enter キーを押します。開いた PowerShell で次のコマンドを実行します。
 
    ```powershell
    Get-FileHash .\dictation-discord-mute.zip -Algorithm SHA256 | Format-List Hash
    ```
 
-4. メモ帳で `SHA256SUMS.txt` を開き、`dictation-discord-mute.zip` の左にある文字列と、PowerShell の `Hash` が最後まで一致するか確認します。**配布元を確認できない場合や値が一致しない場合は起動しないでください。**
+3. メモ帳で `SHA256SUMS.txt` を開き、`dictation-discord-mute.zip` の左にある文字列と PowerShell の `Hash` が最後まで一致するか確認します。**配布元やハッシュの一致を確認できない場合は起動しないでください。**
 
-### 初回起動と Windows の警告
-
-配布元とハッシュを確認したら、ZIP を右クリックして「すべて展開」を選び、今後も使う場所に展開します。ZIP の中や一時フォルダー（Temp）から直接起動しないでください。Discord デスクトップ版を起動してから、展開したフォルダーの `dictation-discord-mute.exe` を開きます。
-
-実行ファイルに電子署名がないため、初回起動時に Windows Defender SmartScreen が「Windows によって PC が保護されました」と表示することがあります。**配布元を確認し、ハッシュが一致した場合だけ**「詳細情報」→「実行」を選んでください。Windows の保護機能は無効にしないでください。
+ZIP の中や一時フォルダー（Temp）から直接起動しないでください。SmartScreen の警告が出たら、配布元を確認し、ハッシュが一致した場合だけ「詳細情報」→「実行」を選んでください。Windows の保護機能は無効にしないでください。
 
 Windows 11 で Smart App Control（スマート アプリ コントロール）が「オン」の場合は、未署名の実行ファイルがブロックされることがあります。その場合は[ソースからビルド](#ソースからのビルドと動作確認)する必要があります。ビルドしたファイルも Windows の設定によっては実行できません。
 
-## 初回設定の3ステップ
+## 初回設定と動作確認
 
 ### 1. 音声入力アプリを選ぶ
 
-1. 初回起動時に開く設定画面で「WASAPI（汎用・推奨）」を選び、「マイク検出を開始」を押します。
-2. いつも使うアプリで音声入力を一度開始して停止します。
+1. 設定画面の左側で「マイク検出を開始」を押します。
+2. いつも使うアプリで音声入力を1回オンにしてからオフにします。
 3. 「確認済み（開始・停止）」と表示された行を選び、「選択を追加」を押します。すでに「監視するアプリ」にあれば追加は不要です。使わないアプリは一覧で選んで「削除」を押します。
 
 ### 2. Discord に自分用のアプリを登録する
 
-Discord デスクトップ版を操作する[ローカル RPC](https://docs.discord.com/developers/topics/rpc#restrictions) を未審査のアプリで使えるのは所有者本人と最大50人のテスターに限られるため、利用者ごとに自分用のアプリを作ります。
+設定画面の右側にある「ステップ 2. Discord とつなぐ」に必要なのは、自分用のアプリの Client ID です。Discord デスクトップ版を操作する[ローカル RPC](https://docs.discord.com/developers/topics/rpc#restrictions) を未審査のアプリで使えるのは所有者本人と最大50人のテスターに限られるため、利用者ごとに自分用のアプリを作ります。
 
-1. 設定画面で「Discord 開発者ポータルを開く」を押し、[Discord 開発者ポータル](https://discord.com/developers/applications)に自分の Discord アカウントでログインします。
-2. 右上の「New Application」を押し、`dictation-auto-mute` など好きな名前を入力して「Create」を押します。名前に `Discord` を含めると作成時にエラーになります。
-3. 左メニューの「OAuth2」を開き、「Public Client」をオンにして「Save Changes」を押します。
-4. 同じ画面の「Redirects」で「Add Redirect」を押します。設定画面の「https://127.0.0.1 をコピー」を押し、ポータルの入力欄に `https://127.0.0.1` を貼り付けて「Save Changes」を押します。
-5. 「OAuth2」画面上部の「Client Information」から「Client ID」をコピーし、設定画面の `Application ID (client_id)` 欄に貼り付けます。「General Information」の「Application ID」と同じ数字です。**「Client Secret」は入力せず、「Reset Secret」も押さないでください。**
+![Discord 開発者ポータルでのアプリ登録手順](docs/discord-portal-guide.png)
+
+1. 設定画面で「Discord 開発者ポータルを開く」を押し、[ポータル](https://discord.com/developers/applications)に自分の Discord アカウントでログインします。
+2. 右上の「新しいアプリケーション」（New Application）を押し、`dictation-auto-mute` など好きな名前を入力して「作成」（Create）を押します。名前に `Discord` を含めると作成時にエラーになります。
+3. 左メニューの「OAuth2」を開き、「公開クライアント」（Public Client）をオンにして「変更を保存」（Save Changes）を押します。
+4. 「リダイレクト」（Redirects）で「他を追加」（Add Redirect）を押します。設定画面の「https://127.0.0.1 をコピー」を押し、ポータルの入力欄に `https://127.0.0.1` を貼り付けて「変更を保存」（Save Changes）を押します。
+5. 「OAuth2」画面上部の「クライアント情報」（Client Information）から「クライアントID」（Client ID）をコピーし、設定画面の「Client ID（Application ID）」欄に貼り付けます。「一般情報」（General Information）の「Application ID」と同じ数字です。
+
+**「クライアントシークレット」（Client Secret）には触れず、設定画面にも入力しないでください。** 「秘密をリセット」（Reset Secret）も押さないでください。
 
 ### 3. Discord に接続して動作を確認する
 
-設定画面で「保存して接続」を押します。初回は Discord デスクトップ版で音声設定の読み取りと変更の許可を求められるので、「認証（Authorize）」を押します。設定画面の上部が「待機中」になれば接続完了です。次回からは保存したリフレッシュトークンで自動接続するため、通常は毎回認証する必要はありません。
-
-ほかの人がいないボイスチャンネルに入り、音声入力を始めてから停止してください。Discord のマイク表示でミュートと解除の両方を確認します。「ミュート復元未確認」と出た場合も Discord で状態を確認してください。
+1. 設定画面で「保存して接続」を押します。初回は Discord デスクトップ版で音声設定の読み取りと変更の許可を求められるので「認証（Authorize）」を押します。
+2. 設定画面の上部に「待機中」と表示されたら接続完了です。次回からは保存したリフレッシュトークンで自動接続するため、通常は毎回認証する必要はありません。
+3. ほかの人がいないボイスチャンネルで音声入力を始めてから停止してください。Discord のマイク表示でミュートと解除の両方を確認します。「ミュート復元未確認」と出た場合も Discord で状態を確認してください。
 
 設定画面を閉じてもアプリは常駐します。もう一度開くにはタスクトレイのアイコンをダブルクリックするか、右クリックして「設定...」を選んでください。
 
 録音中やミュートの解除中、認可待ちの間は設定の反映を保留します。設定を読み込めない場合やマイクの検出を開始できない場合は画面上部の案内を確認してください。設定ファイルは「保存して接続」を押すと書き換わります。
 
 ## 検出とミュートの設定
+
+設定画面の左下にある「詳細設定を表示」を押すと、Soniox ログ監視やキーバインド、ミュート解除までの待ち時間を設定できます。既定の検出方法は「WASAPI（汎用・推奨）」です。
 
 - WASAPI は有効な録音デバイスをすべて監視します。起動時にすでにマイクを使っていたアプリは一度停止してから試してください。マイクを開いたままにするアプリでは入力の区切りを判別できません。ブラウザーや `svchost.exe` を選ぶと、別のタブやサービスがマイクを使ったときにも反応します。
 - Soniox の音声入力と Smart Scribe を区別したい場合は「Soniox ログ監視」を選びます。ログの末尾に追加される音声入力の開始と停止の記録を読み取ります。

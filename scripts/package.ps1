@@ -12,14 +12,21 @@ function Test-PrivateBytes([byte[]]$bytes) {
     # Latin-1 maps every byte to one character, including unaligned UTF-16 data.
     $raw = [Text.Encoding]::GetEncoding(28591)
     $image = $raw.GetString($bytes)
+    $publicRepo = 'https://github.com/paisu-supai/dictation-discord-mute'
     $terms = @($env:USERNAME, $env:USERPROFILE, $root, '.pdb', ('audio','context','system' -join '-'))
     foreach ($encoding in @([Text.Encoding]::UTF8, [Text.Encoding]::Unicode)) {
-        foreach ($term in $terms) {
+        for ($rule = 0; $rule -lt $terms.Count; $rule++) {
+            $term = $terms[$rule]
             if (!$term) { throw 'Missing private string scan input' }
+            $scan = $image
+            if ($rule -eq 0) {
+                # The public guide URL can contain the build user's name.
+                $scan = $image.Replace($raw.GetString($encoding.GetBytes($publicRepo)), '')
+            }
             foreach ($variant in @($term, $term.Replace('\','/'))) {
                 $needle = $raw.GetString($encoding.GetBytes($variant))
-                if ($image.IndexOf($needle, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
-                    throw "Private string or PDB reference in $($encoding.WebName) at scan rule $([array]::IndexOf($terms,$term))"
+                if ($scan.IndexOf($needle, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+                    throw "Private string or PDB reference in $($encoding.WebName) at scan rule $rule"
                 }
             }
         }

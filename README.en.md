@@ -1,60 +1,69 @@
 # Dictation Discord Mute
 
-[日本語](README.md) · [MIT license](LICENSE)
+[日本語](README.md) · [MIT license](LICENSE) · [View with images on GitHub](https://github.com/paisu-supai/dictation-discord-mute/blob/main/README.en.md)
 
 On Windows 10 and 11, this tray app mutes your microphone in a Discord desktop call when you start dictating. It only unmutes if it can confirm that it muted you in the same call. An existing manual mute stays in place. If you unmute by hand during dictation, the app waits for the next recording before muting again.
 
 **Others may hear the first part of your sentence.** Mute manually before saying anything private.
 
-## Download and launch
+## Get started in three steps
 
-### Check the source and the ZIP
+1. Download the [Windows x64 ZIP](https://github.com/paisu-supai/dictation-discord-mute/releases/latest/download/dictation-discord-mute.zip) and [verify the source and hash](#windows-smartscreen-and-how-to-verify-the-zip).
+2. Right-click the ZIP, choose **Extract All** and pick a folder you plan to keep. Start the Discord desktop app, then open `dictation-discord-mute.exe` in the extracted folder.
+3. Settings opens automatically on first launch. Choose your dictation app in [Step 1](#1-choose-your-dictation-app) on the left, enter your Client ID in [Step 2](#2-register-a-personal-discord-application) on the right and click **Save and connect**.
 
-1. Open the GitHub release page and check that the repository is [paisu-supai/dictation-discord-mute](https://github.com/paisu-supai/dictation-discord-mute/releases/latest).
-2. Under **Assets**, download the [Windows x64 ZIP](https://github.com/paisu-supai/dictation-discord-mute/releases/latest/download/dictation-discord-mute.zip) and [SHA256SUMS.txt](https://github.com/paisu-supai/dictation-discord-mute/releases/latest/download/SHA256SUMS.txt) from the same release.
-3. In File Explorer, open the folder where you saved the ZIP. Type `powershell` in the address bar and press Enter. Run this command in PowerShell.
+![Initial setup window](docs/setup-overview.png)
+
+## Windows SmartScreen and how to verify the ZIP
+
+The executable is unsigned, so Windows Defender SmartScreen may show "Windows protected your PC" on first launch. Check the ZIP before running the app, even if you don't see a warning.
+
+1. On the [GitHub release page](https://github.com/paisu-supai/dictation-discord-mute/releases/latest), check that the repository is `paisu-supai/dictation-discord-mute`. Under **Assets**, download [SHA256SUMS.txt](https://github.com/paisu-supai/dictation-discord-mute/releases/latest/download/SHA256SUMS.txt) from the same release as the ZIP.
+2. In File Explorer, open the folder where you saved the ZIP. Type `powershell` in the address bar and press Enter. Run this command in PowerShell.
 
    ```powershell
    Get-FileHash .\dictation-discord-mute.zip -Algorithm SHA256 | Format-List Hash
    ```
 
-4. Open `SHA256SUMS.txt` in Notepad. Compare the entire `Hash` value from PowerShell with the string to the left of `dictation-discord-mute.zip`. **If you can't verify the source or the hashes don't match, do not run the app.**
+3. Open `SHA256SUMS.txt` in Notepad. Compare the entire `Hash` value from PowerShell with the string to the left of `dictation-discord-mute.zip`. **If you can't verify the source or confirm that the hashes match, do not run the app.**
 
-### First launch and Windows warnings
-
-Once you've verified the source and hash, right-click the ZIP and choose **Extract All**. Pick a folder you plan to keep. Don't run the app inside the ZIP or from Temp. Start the Discord desktop app, then open `dictation-discord-mute.exe` in the extracted folder.
-
-The executable is unsigned, so Windows Defender SmartScreen may show "Windows protected your PC" on first launch. Choose **More info** followed by **Run anyway** only if you've verified the source and the hashes match. Keep Windows security protections enabled.
+Don't run the app inside the ZIP or from Temp. If SmartScreen displays a warning, choose **More info** followed by **Run anyway** only if you've verified the source and the hashes match. Keep Windows security protections enabled.
 
 On Windows 11, Smart App Control may block the unsigned executable when set to **On**. If it does, you'll need to [build from source](#build-and-run-diagnostics). Your Windows settings may also prevent a local build from running.
 
-## Set up in three steps
+## First-time setup and testing
 
 ### 1. Choose your dictation app
 
-1. Settings opens on first launch. Select **WASAPI (recommended)** and click **Start mic detection**.
+1. On the left side of Settings, click **Start mic detection**.
 2. Start and stop dictation once in the app you normally use.
 3. Select the row marked **Confirmed** and click **Add selected**. Skip this step if the app is already under **Apps to monitor**. Select any app you don't want to monitor and click **Remove**.
 
 ### 2. Register a personal Discord application
 
-Dictation Discord Mute uses local RPC to control the Discord desktop app. You'll need your own application because Discord limits [local RPC access](https://docs.discord.com/developers/topics/rpc#restrictions) for unapproved apps to the owner and up to 50 testers.
+You'll need a Client ID for **Step 2. Connect to Discord** on the right side of Settings. Dictation Discord Mute uses local RPC to control the Discord desktop app. Register your own application because Discord limits [local RPC access](https://docs.discord.com/developers/topics/rpc#restrictions) for unapproved apps to the owner and up to 50 testers.
+
+![Discord Developer Portal setup guide](docs/discord-portal-guide.png)
 
 1. In Settings, click **Open Discord Developer Portal** and sign in to the [portal](https://discord.com/developers/applications) with your Discord account.
-2. Click **New Application** in the upper right. Enter a name such as `dictation-auto-mute` and click **Create**. Discord rejects names containing `Discord`.
-3. Select **OAuth2** in the left menu. Turn on **Public Client** and click **Save Changes**.
-4. On the same page, find **Redirects** and click **Add Redirect**. In Settings, click **Copy https://127.0.0.1**. Paste `https://127.0.0.1` into the new field in the portal and click **Save Changes**.
-5. Under **Client Information** at the top of the **OAuth2** page, copy the **Client ID**. Paste it into `Application ID (client_id)` in Settings. It's the same number as **Application ID** under **General Information**. **Do not enter the Client Secret or click Reset Secret.**
+2. Click **New Application** (新しいアプリケーション) in the upper right. Enter a name such as `dictation-auto-mute` and click **Create** (作成). Discord rejects names containing `Discord`.
+3. Select **OAuth2** in the left menu. Turn on **Public Client** (公開クライアント) and click **Save Changes** (変更を保存).
+4. Under **Redirects** (リダイレクト), click **Add Redirect** (他を追加). In Settings, click **Copy https://127.0.0.1**. Paste `https://127.0.0.1` into the new field in the portal and click **Save Changes** (変更を保存).
+5. Under **Client Information** (クライアント情報) at the top of the **OAuth2** page, copy the **Client ID** (クライアントID). Paste it into **Client ID (Application ID)** in Settings. It's the same number as **Application ID** under **General Information** (一般情報).
+
+**Leave the Client Secret (クライアントシークレット) alone.** Never enter it in Settings or click **Reset Secret** (秘密をリセット).
 
 ### 3. Connect to Discord and check the mute indicator
 
-Click **Save and connect** in Settings. The first time you connect, Discord desktop asks for permission to read and change your voice settings. Click **Authorize** and look for **Ready** at the top of Settings. The app uses a saved refresh token to reconnect automatically, so you normally only need to authorize it once.
-
-Join an empty voice channel. Start and stop dictation and check that Discord's mute indicator turns on and off. If the app reports that it couldn't confirm mute restoration, check your microphone in Discord.
+1. Click **Save and connect** in Settings. The first time you connect, Discord desktop asks for permission to read and change your voice settings. Click **Authorize**.
+2. Look for **Ready** at the top of Settings. The app uses a saved refresh token to reconnect automatically, so you normally only need to authorize it once.
+3. Join an empty voice channel. Start dictating and check that Discord's mute indicator turns on. Stop dictating and check that it turns off. If the app reports that it couldn't confirm mute restoration, check your microphone in Discord.
 
 Closing Settings leaves the tray app running. Double-click the tray icon or right-click and choose **Settings...** to open it again. Changes wait for recording, mute restoration and authorization to finish. If settings can't load or detection fails to start, check the message at the top of the window. Saving replaces the configuration file.
 
 ## Detection and mute controls
+
+Click **Show advanced settings** in the lower left to set up Soniox log monitoring, a keybind or the unmute delay. The default detection method is **WASAPI (recommended)**.
 
 - WASAPI monitors all active capture devices. If an app is already using the microphone at startup, stop it once before testing. Apps that keep the microphone open between phrases may prevent detection of individual recordings. Monitoring a browser or `svchost.exe` can trigger a mute when another tab or service uses the microphone.
 - Select **Soniox log** to distinguish dictation from Smart Scribe. The app watches for new recording start and stop entries in the log.
