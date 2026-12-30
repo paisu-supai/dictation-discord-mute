@@ -18,6 +18,8 @@ $exe = "$env:LOCALAPPDATA\Programs\dictation-discord-mute\dictation-discord-mute
 
 The installer checks the staged copy against the original hash and runs `--check-integrity` before replacing the executable. Use the installed copy. It needs Medium integrity or higher.
 
+For a public build, set `$env:CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$env:USERPROFILE=/home/builder"` in PowerShell before building. This replaces the user profile path in embedded source locations.
+
 ## Find the microphone process
 
 ```powershell
