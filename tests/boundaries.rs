@@ -9,50 +9,114 @@ fn config_round_trip_and_invalid_reload() {
     let dir = tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
     let root = dir.path();
     let path = root.join("config.toml");
-    let mut c = Config::load(&path, root).unwrap();
+    let mut c = Config::load(&path).unwrap();
     assert!(c.discord_rpc.client_id.is_empty());
     assert_eq!(c.keybind.vk(), Some(0x87));
-    assert_eq!((c.soniox.poll_interval_ms, c.unmute_delay_ms), (15, 100));
+    assert_eq!(c.unmute_delay_ms, 100);
     c.discord_rpc.client_id = "123".into();
     c.unmute_delay_ms = 0;
     let valid = toml::to_string(&c).unwrap();
     fs::write(&path, &valid).unwrap();
-    assert_eq!(Config::load(&path, root).unwrap().unmute_delay_ms, 0);
+    assert_eq!(Config::load(&path).unwrap().unmute_delay_ms, 0);
     for invalid in [
-        valid.replace("= 15", "= 9"),
         valid.replace("= 0", "= 5001"),
         valid.replace("F24", "F25"),
         valid.replace("123", "12a"),
         format!("unknown=true\n{valid}"),
     ] {
         fs::write(&path, &invalid).unwrap();
-        assert!(Config::load(&path, root).is_err());
+        assert!(Config::load(&path).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), invalid)
     }
 }
 #[test]
-fn omitted_or_empty_log_path_uses_local_default() {
+fn legacy_settings_migrate_without_rewriting_until_saved() {
     let dir = tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
-    let root = dir.path();
-    let path = root.join("config.toml");
-    let mut cfg = Config::load(&path, root).unwrap();
-    let expected = root.join(r"com.soniox.sonioxdesktop\logs\Soniox.log");
-    cfg.soniox.log_path.clear();
-    let empty = toml::to_string(&cfg).unwrap();
-    let omitted = empty.replace("log_path = \"\"", "");
-    assert!(!omitted.contains("log_path"));
-    for input in [omitted, empty] {
-        fs::write(&path, input).unwrap();
-        assert_eq!(Config::load(&path, root).unwrap().soniox.log_path, expected);
+    let path = dir.path().join("config.toml");
+    assert!(Config::backup_existing(&path).unwrap().is_none());
+    let clean = || {
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("detector") && !text.contains("[soniox]"));
+    };
+    Config::load(&path).unwrap();
+    clean();
+    let base = "mode='rpc'\nunmute_delay_ms=100\n[discord_rpc]\nclient_id='42'\n[keybind]\ntoggle_mute='F24'";
+    let load = |header: &str, sections: &str| {
+        let input = format!("{header}\n{base}\n{sections}\n");
+        fs::write(&path, &input).unwrap();
+        let result = Config::load(&path);
+        assert_eq!(fs::read(&path).unwrap(), input.as_bytes());
+        result.map(|cfg| cfg.wasapi.watch_processes)
+    };
+    let legacy = "detector='soniox_log'";
+    let watch = |list: &str| format!("[wasapi]\nwatch_processes={list}");
+    for section in [
+        String::new(),
+        watch("[]"),
+        watch("['TextInputHost.exe']"),
+        watch("['TextInputHost','TEXTINPUTHOST.EXE']"),
+    ] {
+        assert_eq!(load(legacy, &section).unwrap(), ["soniox.exe"]);
     }
-    for invalid in ["relative.log", "C:\\bad\0path.log"] {
-        cfg.soniox.log_path = invalid.into();
-        fs::write(&path, toml::to_string(&cfg).unwrap()).unwrap();
+    for header in ["", "detector='wasapi'"] {
+        assert_eq!(load(header, "").unwrap(), ["textinputhost.exe"]);
         assert_eq!(
-            Config::load(&path, root).err().unwrap().kind(),
+            load(header, &watch("[]")).unwrap_err().kind(),
+            std::io::ErrorKind::InvalidData
+        );
+        let section = format!(
+            "{}\n[soniox]\nlog_path=[42]\npoll_interval_ms=false",
+            watch("['Custom']")
+        );
+        assert_eq!(load(header, &section).unwrap(), ["custom.exe"]);
+    }
+    for (header, section) in [
+        ("detector='other'", String::new()),
+        ("unknown=true", String::new()),
+        (legacy, "[soniox]\nunknown=true".into()),
+        (legacy, watch("['ok','a/b']")),
+    ] {
+        assert_eq!(
+            load(header, &section).unwrap_err().kind(),
             std::io::ErrorKind::InvalidData
         );
     }
+    let mut names: Vec<_> = (0..64).map(|i| format!("app{i}.exe")).collect();
+    assert_eq!(
+        load(legacy, &watch(&format!("{names:?}")))
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::InvalidData
+    );
+    names[1] = "soniox.exe".into();
+    assert_eq!(load(legacy, &watch(&format!("{names:?}"))).unwrap(), names);
+    names[1] = "APP0".into();
+    let migrated = load(legacy, &watch(&format!("{names:?}"))).unwrap();
+    assert_eq!(migrated.len(), 64);
+    assert_eq!(migrated[63], "soniox.exe");
+    let expected = ["wispr flow.exe", "claude.exe", "soniox.exe"];
+    let section = format!(
+        "{}\n[soniox]\nlog_path='relative'\npoll_interval_ms=-1",
+        watch("['Wispr Flow.exe','claude.exe']")
+    );
+    assert_eq!(load(legacy, &section).unwrap(), expected);
+    let original = fs::read(&path).unwrap();
+    let cfg = Config::load(&path).unwrap();
+    assert_eq!(cfg.wasapi.watch_processes, expected);
+    assert_eq!(fs::read(&path).unwrap(), original);
+    let first = Config::backup_existing(&path).unwrap().unwrap();
+    assert_eq!(first, dir.path().join("config.toml.bak"));
+    cfg.save(&path).unwrap();
+    clean();
+    assert_eq!(
+        Config::load(&path).unwrap().wasapi.watch_processes,
+        expected
+    );
+    fs::write(&path, b"\xffbroken").unwrap();
+    let second = Config::backup_existing(&path).unwrap().unwrap();
+    assert_eq!(second, dir.path().join("config.toml.1.bak"));
+    assert_eq!(fs::read(first).unwrap(), original);
+    assert_eq!(fs::read(second).unwrap(), b"\xffbroken");
 }
 #[test]
 fn log_rotation_and_suppression() {
@@ -78,17 +142,15 @@ fn credential_bounds() {
 }
 
 #[test]
-fn detector_validation_and_switching() {
-    use dictation_discord_mute::config::DetectorKind;
+fn wasapi_validation() {
     let dir = tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
     let root = dir.path();
     let path = root.join("config.toml");
-    let mut cfg = Config::load(&path, root).unwrap();
-    assert_eq!(cfg.detector, DetectorKind::Wasapi);
+    let mut cfg = Config::load(&path).unwrap();
     assert_eq!(cfg.wasapi.watch_processes, ["textinputhost.exe"]);
     let reload = |c: &Config| {
         fs::write(&path, toml::to_string(c).unwrap()).unwrap();
-        Config::load(&path, root)
+        Config::load(&path)
     };
     for bad in [
         "",
@@ -122,7 +184,4 @@ fn detector_validation_and_switching() {
         reload(&cfg).unwrap().wasapi.watch_processes,
         ["wispr flow.exe", "other.exe"]
     );
-    cfg.wasapi.watch_processes.clear();
-    cfg.detector = DetectorKind::SonioxLog;
-    assert_eq!(reload(&cfg).unwrap().detector, DetectorKind::SonioxLog);
 }

@@ -13,12 +13,35 @@ pub enum ControlMode {
     RpcReadKeybind,
 }
 
-#[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum DetectorKind {
-    #[default]
+enum LegacyDetector {
     Wasapi,
     SonioxLog,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LegacySoniox {
+    #[serde(default, rename = "log_path")]
+    _log_path: Option<serde::de::IgnoredAny>,
+    #[serde(default, rename = "poll_interval_ms")]
+    _poll_interval_ms: Option<serde::de::IgnoredAny>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawConfig {
+    #[serde(default)]
+    detector: Option<LegacyDetector>,
+    #[serde(default)]
+    wasapi: Option<Wasapi>,
+    mode: ControlMode,
+    unmute_delay_ms: u64,
+    #[serde(default, rename = "soniox")]
+    _soniox: Option<LegacySoniox>,
+    discord_rpc: Discord,
+    keybind: Keybind,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -29,7 +52,7 @@ pub struct Wasapi {
 impl Default for Wasapi {
     fn default() -> Self {
         Self {
-            watch_processes: vec!["TextInputHost.exe".into()],
+            watch_processes: vec!["textinputhost.exe".into()],
         }
     }
 }
@@ -57,25 +80,13 @@ pub fn executable(name: &str) -> Option<String> {
         _ => Some(exe),
     }
 }
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Serialize)]
 pub struct Config {
-    #[serde(default)]
-    pub detector: DetectorKind,
-    #[serde(default)]
-    pub wasapi: Wasapi,
     pub mode: ControlMode,
     pub unmute_delay_ms: u64,
-    pub soniox: Soniox,
+    pub wasapi: Wasapi,
     pub discord_rpc: Discord,
     pub keybind: Keybind,
-}
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Soniox {
-    #[serde(default)]
-    pub log_path: PathBuf,
-    pub poll_interval_ms: u64,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -94,21 +105,12 @@ impl Keybind {
             .map(|i| 0x6f + i)
     }
 }
-impl Config {
-    fn default_log_path(local: &Path) -> PathBuf {
-        local.join(r"com.soniox.sonioxdesktop\logs\Soniox.log")
-    }
-
-    pub fn default_for(local: &Path) -> Self {
+impl Default for Config {
+    fn default() -> Self {
         Self {
-            detector: DetectorKind::Wasapi,
             wasapi: Wasapi::default(),
             mode: ControlMode::Rpc,
             unmute_delay_ms: 100,
-            soniox: Soniox {
-                log_path: Self::default_log_path(local),
-                poll_interval_ms: 15,
-            },
             discord_rpc: Discord {
                 client_id: String::new(),
             },
@@ -117,43 +119,50 @@ impl Config {
             },
         }
     }
+}
 
-    pub fn load(path: &Path, local: &Path) -> io::Result<Self> {
+impl Config {
+    pub fn load(path: &Path) -> io::Result<Self> {
         if !path.try_exists()? {
-            Self::default_for(local).save(path, local)?;
+            Self::default().save(path)?;
         }
-        let mut cfg: Self =
+        let raw: RawConfig =
             toml::from_str(&fs::read_to_string(path)?).map_err(|_| io::ErrorKind::InvalidData)?;
-        cfg.validate(local)?;
+        let mut cfg = Self {
+            mode: raw.mode,
+            unmute_delay_ms: raw.unmute_delay_ms,
+            wasapi: raw.wasapi.unwrap_or_default(),
+            discord_rpc: raw.discord_rpc,
+            keybind: raw.keybind,
+        };
+        cfg.normalize(matches!(raw.detector, Some(LegacyDetector::SonioxLog)))?;
         Ok(cfg)
     }
 
-    pub fn validate(&mut self, local: &Path) -> io::Result<()> {
+    pub fn validate(&mut self) -> io::Result<()> {
+        self.normalize(false)
+    }
+
+    fn normalize(&mut self, migrate_soniox: bool) -> io::Result<()> {
         let invalid = || io::Error::from(io::ErrorKind::InvalidData);
-        if self.soniox.log_path.as_os_str().is_empty() {
-            self.soniox.log_path = Self::default_log_path(local);
+        let names = &mut self.wasapi.watch_processes;
+        if !migrate_soniox && !(1..=64).contains(&names.len()) {
+            return Err(invalid());
         }
-        if self.detector == DetectorKind::Wasapi {
-            let names = &mut self.wasapi.watch_processes;
-            if !(1..=64).contains(&names.len()) {
-                return Err(invalid());
+        for name in names.iter_mut() {
+            *name = executable(name).ok_or_else(invalid)?;
+        }
+        let mut seen = HashSet::new();
+        names.retain(|name| seen.insert(name.clone()));
+        if migrate_soniox && !seen.contains("soniox.exe") {
+            if *names == Wasapi::default().watch_processes {
+                names.clear();
             }
-            for name in names.iter_mut() {
-                *name = executable(name).ok_or_else(invalid)?;
-            }
-            let mut seen = HashSet::new();
-            names.retain(|name| seen.insert(name.clone()));
+            names.push("soniox.exe".into());
         }
         let id = &self.discord_rpc.client_id;
-        if self.unmute_delay_ms > 5000
-            || !(10..=500).contains(&self.soniox.poll_interval_ms)
-            || !self.soniox.log_path.is_absolute()
-            || self
-                .soniox
-                .log_path
-                .as_os_str()
-                .to_string_lossy()
-                .contains('\0')
+        if names.len() > 64
+            || self.unmute_delay_ms > 5000
             || self.keybind.vk().is_none()
             || (!id.is_empty()
                 && (!id.bytes().all(|b| b.is_ascii_digit())
@@ -165,19 +174,49 @@ impl Config {
         Ok(())
     }
 
-    pub fn validate_connectable(&mut self, local: &Path) -> io::Result<()> {
-        self.validate(local)?;
+    pub fn validate_connectable(&mut self) -> io::Result<()> {
+        self.validate()?;
         if self.discord_rpc.client_id.is_empty() {
             return Err(io::ErrorKind::InvalidData.into());
         }
         Ok(())
     }
 
-    pub fn save(&self, path: &Path, local: &Path) -> io::Result<()> {
+    pub fn backup_existing(path: &Path) -> io::Result<Option<PathBuf>> {
+        let mut source = match fs::File::open(path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+        for n in 0u64.. {
+            let mut candidate = name.to_owned();
+            if n > 0 {
+                candidate.push(format!(".{n}"));
+            }
+            candidate.push(".bak");
+            let backup = path.with_file_name(candidate);
+            match fs::File::create_new(&backup) {
+                Ok(mut file) => {
+                    if let Err(e) = io::copy(&mut source, &mut file).and_then(|_| file.sync_all()) {
+                        drop(file);
+                        let _ = fs::remove_file(&backup);
+                        return Err(e);
+                    }
+                    return Ok(Some(backup));
+                }
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        unreachable!()
+    }
+
+    pub fn save(&self, path: &Path) -> io::Result<()> {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let mut cfg = self.clone();
-        cfg.validate(local)?;
+        cfg.validate()?;
         let text = toml::to_string_pretty(&cfg).map_err(io::Error::other)?;
         let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
         fs::create_dir_all(parent)?;
@@ -216,20 +255,20 @@ mod tests {
         let dir = tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
         let root = dir.path();
         let path = root.join("settings/config.toml");
-        let mut cfg = Config::load(&path, root).unwrap();
-        assert!(cfg.validate_connectable(root).is_err());
+        let mut cfg = Config::load(&path).unwrap();
+        assert!(cfg.validate_connectable().is_err());
         cfg.discord_rpc.client_id = "42".into();
-        cfg.validate_connectable(root).unwrap();
+        cfg.validate_connectable().unwrap();
         cfg.wasapi.watch_processes = vec!["Test".into(), "test.exe".into()];
         let old = fs::File::open(&path).unwrap();
-        cfg.save(&path, root).unwrap();
+        cfg.save(&path).unwrap();
         assert_eq!(cfg.wasapi.watch_processes.len(), 2);
         assert!(
             io::read_to_string(old)
                 .unwrap()
                 .contains("client_id = \"\"")
         );
-        let saved = Config::load(&path, root).unwrap();
+        let saved = Config::load(&path).unwrap();
         assert_eq!(saved.wasapi.watch_processes, ["test.exe"]);
         assert_eq!(saved.discord_rpc.client_id, "42");
     }
@@ -239,10 +278,10 @@ mod tests {
         let dir = tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
         let root = dir.path();
         let path = root.join("config.toml");
-        let mut cfg = Config::load(&path, root).unwrap();
+        let mut cfg = Config::load(&path).unwrap();
         let original = fs::read(&path).unwrap();
         cfg.discord_rpc.client_id = "01".into();
-        assert!(cfg.save(&path, root).is_err());
+        assert!(cfg.save(&path).is_err());
         assert_eq!(fs::read(&path).unwrap(), original);
         cfg.discord_rpc.client_id = "42".into();
         let lock = fs::OpenOptions::new()
@@ -250,37 +289,9 @@ mod tests {
             .share_mode(0)
             .open(&path)
             .unwrap();
-        assert!(cfg.save(&path, root).is_err());
+        assert!(cfg.save(&path).is_err());
         drop(lock);
         assert_eq!(fs::read(&path).unwrap(), original);
         assert_eq!(fs::read_dir(root).unwrap().count(), 1);
-    }
-
-    #[test]
-    fn legacy_soniox_without_wasapi_or_log_path_round_trips() {
-        let dir = tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
-        let root = dir.path();
-        let path = root.join("config.toml");
-        fs::write(
-            &path,
-            r#"detector = "soniox_log"
-mode = "rpc"
-unmute_delay_ms = 100
-[soniox]
-poll_interval_ms = 15
-[discord_rpc]
-client_id = ""
-[keybind]
-toggle_mute = "F24"
-"#,
-        )
-        .unwrap();
-        Config::load(&path, root)
-            .unwrap()
-            .save(&path, root)
-            .unwrap();
-        let cfg = Config::load(&path, root).unwrap();
-        assert_eq!(cfg.detector, DetectorKind::SonioxLog);
-        assert_eq!(cfg.soniox.log_path, Config::default_log_path(root));
     }
 }
