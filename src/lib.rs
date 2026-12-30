@@ -4,6 +4,7 @@ pub fn wide(s: &str) -> Vec<u16> {
 pub mod auth;
 pub mod config;
 pub mod discord_rpc;
+pub mod i18n;
 pub mod keybind;
 pub mod logging;
 pub mod pipe;
