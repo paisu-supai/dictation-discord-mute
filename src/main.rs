@@ -1,5 +1,5 @@
 #![windows_subsystem = "windows"]
-mod autostart;
+pub mod autostart;
 mod detector;
 mod integrity;
 mod tray;
