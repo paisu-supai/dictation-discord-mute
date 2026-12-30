@@ -63,11 +63,15 @@ Closing Settings leaves the tray app running. Double-click the tray icon or righ
 
 ## Detection and mute controls
 
-Click **Show advanced settings** in the lower left to set up Soniox log monitoring, a keybind or the unmute delay. The default detection method is **WASAPI (recommended)**.
+You can monitor several dictation apps at once, including Windows voice typing, Soniox, Wispr Flow, AquaVoice, Claude and ChatGPT. Repeat [Step 1](#1-choose-your-dictation-app) for each app you want to add to **Apps to monitor**.
 
-- WASAPI monitors all active capture devices. If an app is already using the microphone at startup, stop it once before testing. Apps that keep the microphone open between phrases may prevent detection of individual recordings. Monitoring a browser or `svchost.exe` can trigger a mute when another tab or service uses the microphone.
-- Select **Soniox log** to distinguish dictation from Smart Scribe. The app watches for new recording start and stop entries in the log.
-- **RPC direct control** is recommended. If Discord denies write access, select **Read RPC and send a key** (`rpc_read_keybind`). Assign the same key to Toggle Mute in Discord. Other apps may receive the keystroke, so choose an unused key from F13–F24.
+The app uses WASAPI to monitor all active capture devices and detects microphone use by executable name. It can't distinguish dictation from other uses of the microphone within the same executable. For example, another Soniox feature or another browser tab can trigger a mute. If you monitor `svchost.exe`, another service can also trigger a mute when it uses the microphone.
+
+If an app is already using the microphone at startup, stop it once before testing. Apps that keep the microphone open between phrases may prevent detection of individual recordings.
+
+Click **Show advanced settings** in the lower left to change the keybind (`rpc_read_keybind`) and the unmute delay.
+
+**RPC direct control** is recommended. If Discord denies write access, select **Read RPC and send a key**. Assign the same key to Toggle Mute in Discord. Other apps may receive the keystroke, so choose an unused key from F13–F24.
 
 ## What to expect and how to troubleshoot
 
@@ -77,7 +81,7 @@ In a live Discord call using WASAPI for detection and RPC for mute control, Disc
 
 Timing varies with your setup and the load on Discord. Mute manually before saying anything private.
 
-Measured separately, WASAPI detection alone took 18.7 ms at the start of dictation and 20.6 ms at the end. An earlier version that monitored the Soniox log took 21.3 ms to change the mute state in Discord.
+Measured separately, WASAPI detection alone took 18.7 ms at the start of dictation and 20.6 ms at the end.
 
 ### The status stays on "Waiting for Discord"
 
@@ -101,7 +105,9 @@ If you move the extracted folder after enabling startup, launch the app from its
 
 ## Storage and removal
 
-The app reads capture session metadata without collecting audio samples. It never saves or sends speech transcripts from Soniox logs.
+The app reads WASAPI capture session metadata without collecting audio samples.
+
+If the app can't load a corrupted `config.toml`, clicking **Save and connect** backs up the original in the same folder under a name such as `config.toml.bak` before replacing it with the new settings.
 
 1. If enabled, uncheck **Start with Windows** in Settings and click **Save and connect**.
 2. Choose **Exit** from the tray menu and delete the extracted folder.
@@ -136,16 +142,11 @@ For a local installation, exit the tray app and run `.\scripts\install-local.ps1
 Choose **Open configuration file** from the tray menu, edit the file, save it and choose **Reload settings**. Put your numeric Application ID between the quotes in `client_id`. An empty ID disables the connection.
 
 ```toml
-detector = "wasapi"
 mode = "rpc"
 unmute_delay_ms = 100
 
 [wasapi]
 watch_processes = ["TextInputHost.exe"]
-
-[soniox]
-log_path = ""
-poll_interval_ms = 15
 
 [discord_rpc]
 client_id = ""
@@ -156,6 +157,6 @@ toggle_mute = "F24"
 
 Set `watch_processes` to 1–64 executable names. ASCII case and the `.exe` suffix are optional. Internal ASCII spaces are allowed as in `Wispr Flow.exe`. Leading or trailing spaces, other whitespace, control characters, paths and Discord executables are invalid. When several sessions are active, the release delay starts after the last one stops. Set `unmute_delay_ms` to 0–5000 milliseconds.
 
-For `detector = "soniox_log"`, omit `log_path` or leave it empty to use `%LOCALAPPDATA%\com.soniox.sonioxdesktop\logs\Soniox.log`. Custom paths must be absolute. Set `poll_interval_ms` to 10–500 milliseconds (default 15).
+If you're upgrading from v0.1 or v0.2, you don't need to edit `config.toml` by hand. If you selected Soniox as the detection method, the app automatically monitors `soniox.exe` when it loads your configuration. It ignores the old log settings and rewrites the file in the new format when you save in Settings.
 
 Both modes use `rpc` and `rpc.voice.read`. The default `rpc` mode also requests `rpc.voice.write`. For `mode = "rpc_read_keybind"`, set `toggle_mute` to F1–F24 (default F24).
