@@ -8,21 +8,47 @@ Windows 10 / 11 で音声入力を始めると、Discord デスクトップ版�
 
 ## ダウンロードと起動
 
-1. [Windows x64 版の ZIP をダウンロード](https://github.com/paisu-supai/dictation-discord-mute/releases/latest/download/dictation-discord-mute.zip)します。
-2. ZIP を右クリックして「すべて展開」を選び、今後も使う場所にフォルダーを置きます。ZIP の中や一時フォルダー（Temp）から直接起動しないでください。
-3. Discord デスクトップ版を起動してから、展開したフォルダーの `dictation-discord-mute.exe` を開きます。初回は設定画面が開きます。
+### 配布元と ZIP の確認
 
-実行ファイルには電子署名がないため、Windows SmartScreen が警告を出すことがあります。起動する前に配布元が [paisu-supai/dictation-discord-mute](https://github.com/paisu-supai/dictation-discord-mute/releases/latest) であることを確認し、同じリリースの `SHA256SUMS.txt` を開いてください。ZIP を保存したフォルダーで PowerShell を開き、次のコマンドで表示される `Hash` とファイル内の値を比べます。一致しない場合は起動しないでください。
+1. GitHub の配布ページを開き、配布元が [paisu-supai/dictation-discord-mute](https://github.com/paisu-supai/dictation-discord-mute/releases/latest) であることを確認します。
+2. 同じリリースの「Assets」から [Windows x64 版の ZIP](https://github.com/paisu-supai/dictation-discord-mute/releases/latest/download/dictation-discord-mute.zip) と [SHA256SUMS.txt](https://github.com/paisu-supai/dictation-discord-mute/releases/latest/download/SHA256SUMS.txt) をダウンロードします。
+3. エクスプローラーで ZIP の保存先を開き、アドレスバーに `powershell` と入力して Enter キーを押します。開いた PowerShell で次のコマンドを実行します。
 
-```powershell
-Get-FileHash .\dictation-discord-mute.zip -Algorithm SHA256
-```
+   ```powershell
+   Get-FileHash .\dictation-discord-mute.zip -Algorithm SHA256 | Format-List Hash
+   ```
+
+4. メモ帳で `SHA256SUMS.txt` を開き、`dictation-discord-mute.zip` の左にある文字列と、PowerShell の `Hash` が最後まで一致するか確認します。**配布元を確認できない場合や値が一致しない場合は起動しないでください。**
+
+### 初回起動と Windows の警告
+
+配布元とハッシュを確認したら、ZIP を右クリックして「すべて展開」を選び、今後も使う場所に展開します。ZIP の中や一時フォルダー（Temp）から直接起動しないでください。Discord デスクトップ版を起動してから、展開したフォルダーの `dictation-discord-mute.exe` を開きます。
+
+実行ファイルに電子署名がないため、初回起動時に Windows Defender SmartScreen が「Windows によって PC が保護されました」と表示することがあります。**配布元を確認し、ハッシュが一致した場合だけ**「詳細情報」→「実行」を選んでください。Windows の保護機能は無効にしないでください。
+
+Windows 11 で Smart App Control（スマート アプリ コントロール）が「オン」の場合は、未署名の実行ファイルがブロックされることがあります。その場合は[ソースからビルド](#ソースからのビルドと動作確認)する必要があります。ビルドしたファイルも Windows の設定によっては実行できません。
 
 ## 初回設定の3ステップ
 
-1. **音声入力アプリを選びます。** 「WASAPI（汎用・推奨）」で「マイク検出を開始」を押し、音声入力を一度開始して停止します。「確認済み（開始・停止）」の行を選んで「選択を追加」を押します。すでに「監視するアプリ」にあれば追加は不要です。使わないアプリは一覧で選んで「削除」を押します。
-2. **Discord に自分用のアプリを登録します。** 設定画面から [Discord 開発者ポータル](https://discord.com/developers/applications) を開き、アプリを作成します。OAuth2 で Public Client をオンにし、Redirect URI に `https://127.0.0.1` を登録して保存します。設定画面のコピーボタンを使えます。
-3. **Discord に接続します。** ポータルの Application ID を設定画面に貼り付け、「保存して接続」を押します。Client Secret は入力しないでください。Discord で認可し、設定画面の上部が「待機中」になるのを確認します。
+### 1. 音声入力アプリを選ぶ
+
+1. 初回起動時に開く設定画面で「WASAPI（汎用・推奨）」を選び、「マイク検出を開始」を押します。
+2. いつも使うアプリで音声入力を一度開始して停止します。
+3. 「確認済み（開始・停止）」と表示された行を選び、「選択を追加」を押します。すでに「監視するアプリ」にあれば追加は不要です。使わないアプリは一覧で選んで「削除」を押します。
+
+### 2. Discord に自分用のアプリを登録する
+
+Discord デスクトップ版を操作する[ローカル RPC](https://docs.discord.com/developers/topics/rpc#restrictions) を未審査のアプリで使えるのは所有者本人と最大50人のテスターに限られるため、利用者ごとに自分用のアプリを作ります。
+
+1. 設定画面で「Discord 開発者ポータルを開く」を押し、[Discord 開発者ポータル](https://discord.com/developers/applications)に自分の Discord アカウントでログインします。
+2. 右上の「New Application」を押し、`dictation-auto-mute` など好きな名前を入力して「Create」を押します。名前に `Discord` を含めると作成時にエラーになります。
+3. 左メニューの「OAuth2」を開き、「Public Client」をオンにして「Save Changes」を押します。
+4. 同じ画面の「Redirects」で「Add Redirect」を押します。設定画面の「https://127.0.0.1 をコピー」を押し、ポータルの入力欄に `https://127.0.0.1` を貼り付けて「Save Changes」を押します。
+5. 「OAuth2」画面上部の「Client Information」から「Client ID」をコピーし、設定画面の `Application ID (client_id)` 欄に貼り付けます。「General Information」の「Application ID」と同じ数字です。**「Client Secret」は入力せず、「Reset Secret」も押さないでください。**
+
+### 3. Discord に接続して動作を確認する
+
+設定画面で「保存して接続」を押します。初回は Discord デスクトップ版で音声設定の読み取りと変更の許可を求められるので、「認証（Authorize）」を押します。設定画面の上部が「待機中」になれば接続完了です。次回からは保存したリフレッシュトークンで自動接続するため、通常は毎回認証する必要はありません。
 
 ほかの人がいないボイスチャンネルに入り、音声入力を始めてから停止してください。Discord のマイク表示でミュートと解除の両方を確認します。「ミュート復元未確認」と出た場合も Discord で状態を確認してください。
 
@@ -36,6 +62,36 @@ Get-FileHash .\dictation-discord-mute.zip -Algorithm SHA256
 - Soniox の音声入力と Smart Scribe を区別したい場合は「Soniox ログ監視」を選びます。ログの末尾に追加される音声入力の開始と停止の記録を読み取ります。
 - 通常は「RPC 直接制御（推奨）」で Discord のミュートを操作します。書き込みを認可できない場合は「RPC 読み取り＋キーバインド」（`rpc_read_keybind`）を選び、Discord の「ミュート切り替え」にも同じキーを設定してください。ほかのアプリに誤入力するおそれがあるため、ほかの操作に割り当てていない F13〜F24 を推奨します。
 
+## よくあるトラブルと対処
+
+### 話し始めの一音が相手に届く
+
+音声入力の開始を検知し、RPC を通じて Discord にミュートが反映されるまでに数十ミリ秒かかることがあります。聞かれたくない内容を話すときは先に手動でミュートしてください。
+
+WASAPI で音声入力の開始を検知するまでの実測値は 18.7 ms、停止を検知するまでは 20.6 ms です。旧版で Soniox のログを監視したときは Discord に反映されるまでに 21.3 ms かかりました。WASAPI を使った場合、音声入力の開始から Discord 通話中のミュート切り替えまでの合計時間は未測定です。
+
+### 「Discord 接続待ち」のまま変わらない
+
+1. Discord デスクトップ版が起動しているか確認します。ブラウザー版には接続できません。
+2. 短時間に保存や再接続を繰り返すと、Discord 側の制限で接続に10秒以上かかることがあります。再度保存せずに少し待つと自動で再接続します。
+3. 変わらなければ、`client_id` 欄に「Client ID」の数字だけが入っているか確認します。「Client Secret」は使いません。ポータルの「OAuth2」で「Public Client」がオンになっていて、「Redirects」に `https://127.0.0.1` が保存されているかも確認してください。
+
+### マイク検出で「確認済み（開始・停止）」にならない
+
+検出を始める前からマイクを使っていた場合は、いったん音声入力を止めてください。検出中にもう一度音声入力を開始して停止し、両方を検出できると「確認済み（開始・停止）」に変わります。
+
+NVIDIA Broadcast や OBS、常時録音するアプリなどがマイクを開いたままにしていると、そのアプリは「現在使用中」や「停止未確認」のままになり、音声入力の区切りを検出できません。
+
+### 「録音中・自動ミュート未確認」と表示される
+
+通話していないときや、すでに手動でミュートしているときに音声入力を始めると、この表示になります。Discord のミュート状態は変わりません。スピーカーミュート（Deafen）中も自動でミュートしたり解除したりしません。入力中に手動でミュートを解除した場合は、次の入力まで再びミュートしません。
+
+### フォルダーを移動した後の自動起動
+
+自動起動を登録した後で展開先のフォルダーを移動した場合は、移動先からアプリを起動してください。設定画面に「チェックすると登録先を現在の場所に変更します。」と表示されます。
+
+「Windows 起動時に自動起動」にチェックを入れて「保存して接続」を押すと、登録先が現在の場所に変わります。一時フォルダー（Temp）からは自動起動を登録しないでください。
+
 ## 保存先とアンインストール
 
 このアプリは WASAPI から音声サンプルを取得しません。Soniox のログから発話本文を保存したり送信したりすることもありません。
@@ -43,7 +99,7 @@ Get-FileHash .\dictation-discord-mute.zip -Algorithm SHA256
 1. 自動起動を有効にした場合は設定画面で「Windows 起動時に自動起動」のチェックを外し、「保存して接続」を押します。
 2. タスクトレイのメニューで「終了」を選び、展開したフォルダーを削除します。
 3. 設定も消す場合は `%APPDATA%\dictation-discord-mute\config.toml` を削除します。診断用の `app.log` と認証処理の状態は `%LOCALAPPDATA%\dictation-discord-mute\` にあります。不要ならこのフォルダーも削除します。
-4. 更新トークンを消すには Windows 資格情報マネージャーの「Windows 資格情報」で、使用した ID ごとに `dictation-discord-mute:discord-rpc-refresh-token:v1:<client_id>` を削除します。
+4. リフレッシュトークンを消すには Windows 資格情報マネージャーの「Windows 資格情報」で、使用した ID ごとに `dictation-discord-mute:discord-rpc-refresh-token:v1:<client_id>` を削除します。
 
 ## 開発者向け
 
@@ -53,15 +109,18 @@ Rust の MSVC ツールチェーンと Visual Studio の C++ ビルドツール�
 
 ```powershell
 cargo build --release -j 2 --locked
+```
+
+通常の起動には `target\release\dictation-discord-mute.exe` を開きます。マイクの検出だけを調べる場合は、同じ PowerShell で次のコマンドを実行します。
+
+```powershell
 $exe = ".\target\release\dictation-discord-mute.exe"
 Start-Process $exe -ArgumentList '--probe-wasapi' -NoNewWindow -Wait
 ```
 
 音声入力を試し、`Active` から `Inactive` または `Expired` に変わるプロセスを確認します。`(multi-process)` と表示される共有セッションは対象外です。`-ArgumentList '--probe-wasapi','--json'` で通知ごとに JSON を1行表示します。常駐中も実行でき、設定や資格情報を読みません。Ctrl+C で終了します。
 
-Discord との通信を調べるには常駐版を終了し、`Start-Process $exe -ArgumentList '--probe-rpc' -NoNewWindow -Wait` を実行します。無人の通話で `mute` と `release` を試し、`quit` で終了してください。[未審査アプリのローカル RPC](https://docs.discord.com/developers/topics/rpc#restrictions) を使えるのは所有者本人と最大50人のテスターです。
-
-元のアプリが Soniox のログを監視したときの実測値は 21.3 ms です。WASAPI で検知してから Discord に反映されるまでの時間は未測定です。
+Discord との通信を調べるには常駐版を終了し、`Start-Process $exe -ArgumentList '--probe-rpc' -NoNewWindow -Wait` を実行します。無人の通話で `mute` と `release` を試し、`quit` で終了してください。
 
 ビルドしたアプリをローカルにインストールする場合は先にトレイの「終了」を選び、`.\scripts\install-local.ps1` を実行してください。スクリプトはコピー前後のハッシュを照合し、仮の実行ファイルに `--check-integrity` を渡して整合性レベルが Medium 以上か確認します。両方の確認が済むと `%LOCALAPPDATA%\Programs\dictation-discord-mute\` の実行ファイルを置き換えます。
 
