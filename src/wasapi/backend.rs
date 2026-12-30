@@ -489,8 +489,10 @@ impl RecordingReport {
                 false
             }
             Some(active) => {
-                if self.unhealthy_since.take().is_some() && self.reported {
-                    self.hold(now);
+                if let Some(since) = self.unhealthy_since.take()
+                    && self.reported
+                {
+                    self.hold_until = Some(since + GRACE);
                 }
                 if self.reported && !active && self.hold_until.is_some_and(|until| now < until) {
                     self.interrupted = true;

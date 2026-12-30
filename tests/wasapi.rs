@@ -114,6 +114,16 @@ fn monitor_outage_is_bounded_across_retries_and_resets_after_recovery() {
     assert_eq!(report.update(at(9001), None), Some(Stopped));
 }
 #[test]
+fn inactive_recovery_after_outage_deadline_stops_immediately() {
+    let mut report = RecordingReport::default();
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    assert_eq!(report.update(start, Some(true)), Some(Started));
+    assert_eq!(report.update(start, None), None);
+    assert_eq!(report.update(at(2900), None), None);
+    assert_eq!(report.update(at(3100), Some(false)), Some(Stopped));
+}
+#[test]
 fn held_stop_becomes_one_restart_across_batches_or_rebuild() {
     for rebuild in [false, true] {
         let mut report = RecordingReport::default();
