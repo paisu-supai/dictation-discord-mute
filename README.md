@@ -18,7 +18,13 @@ $exe = "$env:LOCALAPPDATA\Programs\dictation-discord-mute\dictation-discord-mute
 
 スクリプトはコピー前後のハッシュを照合し、仮の実行ファイルに `--check-integrity` を渡して整合性レベルが Medium 以上か確認します。両方の確認が済むと実行ファイルを置き換えます。
 
-実行ファイルを配布する場合は、ビルド前に PowerShell で `$env:CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$env:USERPROFILE=/home/builder"` を設定してください。コンパイラーが実行ファイルに埋め込むユーザーフォルダーのパスを置き換えます。
+配布用のビルドでは Rust と C のコンパイラーが埋め込むユーザーフォルダーのパスを置き換えます。新しい PowerShell で次の例を実行し、配布前に実行ファイルに個人のパスが残っていないか確認してください。
+
+```powershell
+$env:CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$env:USERPROFILE=/home/builder"
+$env:CFLAGS="/experimental:deterministic /pathmap:$env:USERPROFILE=X:"
+cargo build --release -j 2 --locked
+```
 
 ## マイクを使うプロセスの調べ方
 

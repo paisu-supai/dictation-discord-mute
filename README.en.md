@@ -18,7 +18,13 @@ $exe = "$env:LOCALAPPDATA\Programs\dictation-discord-mute\dictation-discord-mute
 
 The installer checks the staged copy against the original hash and runs `--check-integrity` before replacing the executable. Use the installed copy. It needs Medium integrity or higher.
 
-For a public build, set `$env:CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$env:USERPROFILE=/home/builder"` in PowerShell before building. This replaces the user profile path in embedded source locations.
+For distribution, remap source paths in both Rust and C dependencies. Run this example in a fresh PowerShell session and check the binary for local paths before publishing.
+
+```powershell
+$env:CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$env:USERPROFILE=/home/builder"
+$env:CFLAGS="/experimental:deterministic /pathmap:$env:USERPROFILE=X:"
+cargo build --release -j 2 --locked
+```
 
 ## Find the microphone process
 
