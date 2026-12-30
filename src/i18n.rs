@@ -118,7 +118,8 @@ translations! {
     InvalidProcess => "監視できる実行ファイル名を入力してください。", "Enter a supported executable name.";
     Duplicate => "このアプリは登録済みです。", "This app is already listed.";
     Limit => "登録できるアプリは64件までです。", "You can add up to 64 apps.";
-    InvalidConfig => "設定を読み込めません。保存すると元の設定をバックアップしてから置き換えます。", "Cannot load settings. Saving backs up the original file before replacing it.";
+    InvalidConfig => "設定を読み込めません。内容を確認してください。", "Could not load settings. Check the configuration file.";
+    RecoveryBackup => "設定を読み込めません。保存すると元の設定をバックアップしてから置き換えます。", "Cannot load settings. Saving backs up the original file before replacing it.";
     SaveFailed => "設定を保存できませんでした。", "Could not save settings.";
     ProbeFailed => "マイクの使用状況を取得できませんでした。", "Could not detect microphone activity.";
     ReplaceStartup => "別の場所のアプリが自動起動に登録されています。登録を変更しますか？", "A different copy is registered at startup. Replace it?";

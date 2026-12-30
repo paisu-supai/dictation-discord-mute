@@ -4,7 +4,7 @@ use crate::{
     tray::{self, ApplyState, Menu, Reason, tr},
 };
 use dictation_discord_mute::{
-    config::{Config, ControlMode, DetectorKind},
+    config::{Config, ControlMode},
     i18n::{Lang, Text, system_lang},
     logging::Status,
     settings_model::{
@@ -16,7 +16,7 @@ use dictation_discord_mute::{
 };
 use std::{
     cell::{Cell, RefCell},
-    path::PathBuf,
+    path::{Path, PathBuf},
     ptr::{null, null_mut},
     rc::Rc,
     sync::{OnceLock, mpsc::TryRecvError},
@@ -40,7 +40,7 @@ use windows_sys::{
     core::w,
 };
 
-static PATHS: OnceLock<(PathBuf, PathBuf)> = OnceLock::new();
+static CONFIG_PATH: OnceLock<PathBuf> = OnceLock::new();
 thread_local! {
     static WINDOW: Cell<HWND> = const {Cell::new(null_mut())};
     static RETIRED: RefCell<Vec<LiveProbe>> = const {RefCell::new(Vec::new())};
@@ -51,10 +51,10 @@ const CLASS: *const u16 = w!("DictationDiscordMuteSettings");
 const STYLE: u32 = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
 const WIDTH: i32 = 866;
 const HEIGHT_SIMPLE: i32 = 474;
-const HEIGHT_ADVANCED: i32 = 648;
+const HEIGHT_ADVANCED: i32 = 616;
 
-pub fn init(path: PathBuf, local: PathBuf) {
-    PATHS.set((path, local)).unwrap();
+pub fn init(path: PathBuf) {
+    CONFIG_PATH.set(path).unwrap();
     unsafe {
         RegisterClassW(&WNDCLASSW {
             lpfnWndProc: Some(proc),
@@ -118,16 +118,14 @@ fn lookup(h: HWND) -> Option<Rc<Ui>> {
     }
 }
 pub fn show() {
-    let Some((path, local)) = PATHS.get() else {
+    let Some(path) = CONFIG_PATH.get() else {
         return;
     };
     unsafe {
         let mut h = hwnd();
         if h.is_null() {
-            let config = Config::load(path, local).unwrap_or_else(|_| Config::default_for(local));
-            let first = if config.detector == DetectorKind::Wasapi
-                && config.discord_rpc.client_id.is_empty()
-            {
+            let config = Config::load(path).unwrap_or_default();
+            let first = if config.discord_rpc.client_id.is_empty() {
                 DETECT
             } else {
                 CLIENT
@@ -159,9 +157,7 @@ fn create(config: Config, startup_status: AutostartStatus) -> HWND {
             destroying: Cell::new(false),
             font: Cell::new(null_mut()),
             advanced: Cell::new(
-                config.detector == DetectorKind::SonioxLog
-                    || config.mode == ControlMode::RpcReadKeybind
-                    || config.unmute_delay_ms != 100,
+                config.mode == ControlMode::RpcReadKeybind || config.unmute_delay_ms != 100,
             ),
             config: RefCell::new(config),
             startup: Cell::new(false),
@@ -247,8 +243,6 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
 }
 
 const BAR: i32 = 10;
-const WASAPI: i32 = 11;
-const SONIOX: i32 = 12;
 const WATCH: i32 = 13;
 const REMOVE: i32 = 14;
 const EXE: i32 = 15;
@@ -257,8 +251,6 @@ const PRESET: i32 = 17;
 const DETECT: i32 = 21;
 const CANDIDATES: i32 = 22;
 const SELECT: i32 = 23;
-const LOG: i32 = 24;
-const POLL: i32 = 25;
 const PORTAL: i32 = 26;
 const COPY: i32 = 27;
 const CLIENT: i32 = 28;
@@ -274,24 +266,9 @@ const CLOSE: i32 = 37;
 const GUIDE: i32 = 38;
 const ADVANCED: i32 = 39;
 const STARTUP_NOTE: i32 = 40;
-const LOG_LABEL: i32 = 41;
-const POLL_LABEL: i32 = 42;
 const DELAY_LABEL: i32 = 43;
 const LABEL: i32 = 100;
-const DETAILS: [i32; 12] = [
-    WASAPI,
-    SONIOX,
-    LOG_LABEL,
-    LOG,
-    POLL_LABEL,
-    POLL,
-    RPC,
-    KEY_MODE,
-    KEY,
-    WARNING,
-    DELAY_LABEL,
-    DELAY,
-];
+const DETAILS: [i32; 6] = [RPC, KEY_MODE, KEY, WARNING, DELAY_LABEL, DELAY];
 
 struct Control(i32, &'static str, &'static str, u32, [i32; 4]);
 fn client_height(advanced: bool) -> i32 {
@@ -441,58 +418,25 @@ fn controls(lang: Lang, advanced: bool) -> Vec<Control> {
         ),
         Control(STARTUP_NOTE, "STATIC", "", 0, [446, 392, 404, 38]),
         Control(
-            WASAPI,
-            "BUTTON",
-            tr("WASAPI（汎用・推奨）", "WASAPI (recommended)"),
-            button | radio | WS_GROUP,
-            [16, 436, 220, 24],
-        ),
-        Control(
-            SONIOX,
-            "BUTTON",
-            tr("Soniox ログ監視", "Soniox log"),
-            radio,
-            [242, 436, 188, 24],
-        ),
-        Control(
-            LOG_LABEL,
-            "STATIC",
-            tr(
-                "Soniox ログのパス（空欄なら既定）",
-                "Soniox log path (blank for default)",
-            ),
-            WS_GROUP,
-            [16, 470, 414, 21],
-        ),
-        Control(LOG, "EDIT", "", edit, [16, 494, 414, 26]),
-        Control(
-            POLL_LABEL,
-            "STATIC",
-            tr("監視間隔（10～500 ミリ秒）", "Poll interval (10–500 ms)"),
-            0,
-            [16, 540, 280, 22],
-        ),
-        Control(POLL, "EDIT", "", edit, [320, 536, 110, 26]),
-        Control(
             RPC,
             "BUTTON",
             tr("RPC 直接制御（推奨）", "RPC direct control (recommended)"),
             button | radio | WS_GROUP,
-            [446, 436, 404, 24],
+            [16, 436, 414, 24],
         ),
         Control(
             KEY_MODE,
             "BUTTON",
             tr("RPC 読み取り＋キーバインド", "Read RPC and send a key"),
             radio,
-            [446, 468, 296, 24],
+            [16, 468, 306, 24],
         ),
         Control(
             KEY,
             "COMBOBOX",
             "",
             button | WS_GROUP | CBS_DROPDOWNLIST as u32 | WS_VSCROLL,
-            [748, 466, 102, 220],
+            [328, 466, 102, 220],
         ),
         Control(
             WARNING,
@@ -502,16 +446,16 @@ fn controls(lang: Lang, advanced: bool) -> Vec<Control> {
                 "Set the same Toggle Mute key in Discord. Use F13–F24 to reduce accidental input in other apps.",
             ),
             0,
-            [446, 500, 404, 58],
+            [16, 500, 414, 58],
         ),
         Control(
             DELAY_LABEL,
             "STATIC",
             t(Text::Delay),
             0,
-            [446, 568, 296, 22],
+            [446, 440, 296, 22],
         ),
-        Control(DELAY, "EDIT", "", edit, [748, 564, 102, 26]),
+        Control(DELAY, "EDIT", "", edit, [748, 436, 102, 26]),
         Control(
             ADVANCED,
             "BUTTON",
@@ -611,16 +555,6 @@ impl Ui {
         }
         let cfg = self.config.borrow().clone();
         self.send(
-            if cfg.detector == DetectorKind::Wasapi {
-                WASAPI
-            } else {
-                SONIOX
-            },
-            BM_SETCHECK,
-            1,
-            0,
-        );
-        self.send(
             if cfg.mode == ControlMode::Rpc {
                 RPC
             } else {
@@ -633,10 +567,6 @@ impl Ui {
         for name in &cfg.wasapi.watch_processes {
             self.send(WATCH, LB_ADDSTRING, 0, wide(name).as_ptr() as isize);
         }
-        if cfg.soniox.log_path != Config::default_for(&PATHS.get().unwrap().1).soniox.log_path {
-            self.set(LOG, &cfg.soniox.log_path.to_string_lossy());
-        }
-        self.set(POLL, &cfg.soniox.poll_interval_ms.to_string());
         self.set(CLIENT, &cfg.discord_rpc.client_id);
         self.set(DELAY, &cfg.unmute_delay_ms.to_string());
         for n in 1..=24 {
@@ -773,24 +703,12 @@ impl Ui {
         }
     }
     fn modes(&self) {
-        let wasapi = self.checked(WASAPI);
-        if !wasapi {
-            self.stop();
-        }
-        for id in WATCH..=SELECT {
-            self.enable(id, wasapi);
-        }
-        let starting = self.live.borrow().starting;
-        self.enable(DETECT, wasapi && !starting);
+        self.enable(DETECT, !self.live.borrow().starting);
         let advanced = self.advanced.get();
         let key = self.checked(KEY_MODE);
         for id in DETAILS {
             let visible = advanced && (id != WARNING || key);
-            let enabled = match id {
-                LOG | LOG_LABEL | POLL | POLL_LABEL => !wasapi,
-                KEY => key,
-                _ => true,
-            };
+            let enabled = id != KEY || key;
             unsafe {
                 ShowWindow(self.item(id), if visible { SW_SHOW } else { SW_HIDE });
             }
@@ -823,7 +741,11 @@ impl Ui {
         let mut text = lines.join("  |  ");
         if let Some(reason) = s.recovery {
             text.push_str(tr("\r\n検出を停止中。", "\r\nDetection disabled. "));
-            text.push_str(lang.text(reason));
+            text.push_str(lang.text(if reason == Text::InvalidConfig {
+                Text::RecoveryBackup
+            } else {
+                reason
+            }));
         }
         let detail = match s.apply {
             ApplyState::Idle => "",
@@ -860,7 +782,7 @@ impl Ui {
     }
     fn command(&self, id: i32) {
         match id {
-            WASAPI | SONIOX | RPC | KEY_MODE => self.modes(),
+            RPC | KEY_MODE => self.modes(),
             REMOVE => {
                 let row = self.send(WATCH, LB_GETCURSEL, 0, 0);
                 if row >= 0 {
@@ -931,13 +853,7 @@ impl Ui {
         }
     }
     fn read_config(&self) -> Result<Config, (i32, Text)> {
-        let local = &PATHS.get().unwrap().1;
         let mut cfg = self.config.borrow().clone();
-        cfg.detector = if self.checked(WASAPI) {
-            DetectorKind::Wasapi
-        } else {
-            DetectorKind::SonioxLog
-        };
         cfg.mode = if self.checked(RPC) {
             ControlMode::Rpc
         } else {
@@ -945,42 +861,45 @@ impl Ui {
         };
         cfg.discord_rpc.client_id = self.get(CLIENT).trim().into();
         cfg.unmute_delay_ms = self.get(DELAY).parse().unwrap_or(u64::MAX);
-        cfg.keybind.toggle_mute = format!("F{}", self.send(KEY, CB_GETCURSEL, 0, 0) + 1);
-        if cfg.detector == DetectorKind::SonioxLog {
-            cfg.soniox.log_path = self.get(LOG).into();
-            cfg.soniox.poll_interval_ms = self.get(POLL).parse().unwrap_or(0);
-        }
-        if cfg.validate_connectable(local).is_err() {
+        let index = self.send(KEY, CB_GETCURSEL, 0, 0);
+        cfg.keybind.toggle_mute = if index < 0 {
+            "F24".into()
+        } else {
+            format!("F{}", index + 1)
+        };
+        if cfg.validate_connectable().is_err() {
             let id = &cfg.discord_rpc.client_id;
             let error = if id.starts_with('0')
                 || !id.bytes().all(|b| b.is_ascii_digit())
                 || id.parse::<u64>().is_err()
             {
                 (CLIENT, Text::InvalidClientId)
-            } else if cfg.detector == DetectorKind::Wasapi && cfg.wasapi.watch_processes.is_empty()
-            {
+            } else if cfg.wasapi.watch_processes.is_empty() {
                 (EXE, Text::MissingApp)
-            } else if !cfg.soniox.log_path.is_absolute() {
-                (LOG, Text::InvalidLog)
-            } else if !(10..=500).contains(&cfg.soniox.poll_interval_ms) {
-                (POLL, Text::InvalidPoll)
             } else if cfg.unmute_delay_ms > 5000 {
                 (DELAY, Text::InvalidDelay)
             } else {
                 (EXE, Text::InvalidProcess)
             };
-            if DETAILS.contains(&error.0) && !self.advanced.get() {
+            if error.0 == DELAY && !self.advanced.get() {
                 self.set_advanced(true);
             }
             return Err(error);
         }
         Ok(cfg)
     }
+    fn persist(cfg: &Config, path: &Path, recovery: Option<Text>) -> std::io::Result<()> {
+        if recovery == Some(Text::InvalidConfig) {
+            Config::backup_existing(path)?;
+        }
+        cfg.save(path)
+    }
     fn save(&self) {
-        if tray::snapshot().apply.pending() {
+        let snapshot = tray::snapshot();
+        if snapshot.apply.pending() {
             return;
         }
-        let (path, local) = PATHS.get().unwrap();
+        let path = CONFIG_PATH.get().unwrap();
         let cfg = match self.read_config() {
             Ok(cfg) => cfg,
             Err((field, message)) => {
@@ -991,7 +910,7 @@ impl Ui {
                 return;
             }
         };
-        if cfg.save(path, local).is_err() {
+        if Self::persist(&cfg, path, snapshot.recovery).is_err() {
             self.alert(system_lang().text(Text::SaveFailed));
             return;
         }
@@ -1036,7 +955,7 @@ impl Ui {
             }
             if !self.destroying.get() {
                 self.set(DETECT, system_lang().text(Text::Detect));
-                self.enable(DETECT, self.checked(WASAPI));
+                self.enable(DETECT, true);
                 self.refresh_rows();
             }
         }
@@ -1224,8 +1143,8 @@ mod tests {
     fn defaults() -> Config {
         static INIT: std::sync::Once = std::sync::Once::new();
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target");
-        INIT.call_once(|| init(root.join("test-settings.toml"), root.clone()));
-        Config::default_for(&root)
+        INIT.call_once(|| init(root.join("test-settings.toml")));
+        Config::default()
     }
 
     fn window(cfg: Config) -> Rc<Ui> {
@@ -1255,18 +1174,17 @@ mod tests {
 
     #[test]
     fn initial_expansion_follows_nondefault_modes_and_delay() {
-        for i in 0..4 {
+        for i in 0..3 {
             let mut cfg = defaults();
             match i {
-                1 => cfg.detector = DetectorKind::SonioxLog,
-                2 => cfg.mode = ControlMode::RpcReadKeybind,
-                3 => cfg.unmute_delay_ms = 0,
+                1 => cfg.mode = ControlMode::RpcReadKeybind,
+                2 => cfg.unmute_delay_ms = 0,
                 _ => {}
             }
             let ui = window(cfg);
             assert_eq!(ui.advanced.get(), i != 0);
             assert_eq!(visible(&ui, DELAY), i != 0);
-            assert_eq!(visible(&ui, WARNING), i == 2);
+            assert_eq!(visible(&ui, WARNING), i == 1);
             close();
         }
     }
@@ -1290,14 +1208,16 @@ mod tests {
         ui.set(CLIENT, "123");
         ui.send(ADVANCED, BM_CLICK, 0, 0);
         assert!(!visible(&ui, WARNING));
-        ui.send(SONIOX, BM_CLICK, 0, 0);
+        assert_eq!(unsafe { IsWindowEnabled(ui.item(KEY)) }, 0);
+        ui.live.borrow_mut().starting = true;
         ui.send(KEY_MODE, BM_CLICK, 0, 0);
-        ui.set(LOG, r"C:\dictation.log");
-        ui.set(POLL, "42");
+        assert_eq!(unsafe { IsWindowEnabled(ui.item(DETECT)) }, 0);
+        ui.live.borrow_mut().starting = false;
+        ui.modes();
         ui.set(DELAY, "750");
         ui.send(KEY, CB_SETCURSEL, 12, 0);
         let tabs = tab_order(&ui);
-        for id in [LOG, POLL, KEY, DELAY] {
+        for id in [KEY, DELAY] {
             assert!(tabs.contains(&id), "{tabs:?}");
         }
         assert!(visible(&ui, WARNING));
@@ -1310,15 +1230,13 @@ mod tests {
             assert!(!tabs.contains(&id));
         }
         for id in WATCH..=SELECT {
-            assert_eq!(unsafe { IsWindowEnabled(ui.item(id)) }, 0, "{id}");
+            assert!(visible(&ui, id) && tabs.contains(&id), "{id}");
+            assert_ne!(unsafe { IsWindowEnabled(ui.item(id)) }, 0, "{id}");
         }
         let cfg = ui.read_config().unwrap();
-        assert_eq!(cfg.detector, DetectorKind::SonioxLog);
         assert_eq!(cfg.mode, ControlMode::RpcReadKeybind);
         assert_eq!(cfg.keybind.toggle_mute, "F13");
         assert_eq!(cfg.unmute_delay_ms, 750);
-        assert_eq!(cfg.soniox.log_path, PathBuf::from(r"C:\dictation.log"));
-        assert_eq!(cfg.soniox.poll_interval_ms, 42);
         close();
     }
 
@@ -1342,19 +1260,39 @@ mod tests {
         assert_eq!(ui.read_config().err(), Some((DELAY, Text::InvalidDelay)));
         assert!(visible(&ui, DELAY));
         ui.set(DELAY, "100");
-        ui.send(SONIOX, BM_CLICK, 0, 0);
-        for (field, value, error) in [
-            (LOG, "relative", Text::InvalidLog),
-            (POLL, "501", Text::InvalidPoll),
-        ] {
-            ui.set(field, value);
-            ui.set_advanced(false);
-            assert_eq!(ui.read_config().err(), Some((field, error)));
-            assert!(visible(&ui, field));
-            assert_ne!(unsafe { IsWindowEnabled(ui.item(field)) }, 0);
-            ui.set(field, "");
-        }
+        ui.send(KEY, CB_SETCURSEL, usize::MAX, 0);
+        assert_eq!(ui.read_config().unwrap().keybind.toggle_mute, "F24");
+        ui.config
+            .borrow_mut()
+            .wasapi
+            .watch_processes
+            .push("a/b".into());
+        assert_eq!(ui.read_config().err(), Some((EXE, Text::InvalidProcess)));
         close();
+    }
+
+    #[test]
+    fn recovery_save_requires_a_backup_before_replacement() {
+        use std::{fs, os::windows::fs::OpenOptionsExt};
+        let dir = tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
+        let path = dir.path().join("config.toml");
+        let backup = dir.path().join("config.toml.bak");
+        fs::write(&path, "broken = [").unwrap();
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(windows_sys::Win32::Storage::FileSystem::FILE_SHARE_DELETE)
+            .open(&path)
+            .unwrap();
+        let cfg = Config::default();
+        assert!(Ui::persist(&cfg, &path, Some(Text::InvalidConfig)).is_err());
+        drop(lock);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "broken = [");
+        assert!(!backup.exists());
+        Ui::persist(&cfg, &path, Some(Text::InvalidConfig)).unwrap();
+        assert_eq!(fs::read_to_string(backup).unwrap(), "broken = [");
+        Config::load(&path).unwrap();
+        Ui::persist(&cfg, &path, Some(Text::StartupFailed)).unwrap();
+        assert!(!dir.path().join("config.toml.1.bak").exists());
     }
 
     #[test]
@@ -1456,6 +1394,11 @@ mod tests {
                 }
                 rects.push((id, r));
             }
+            if visible(ui, WARNING) {
+                let rect = |id| rects.iter().find(|(other, _)| *other == id).unwrap().1;
+                let gap = rect(ADVANCED).top - rect(WARNING).bottom;
+                assert!(gap >= 12, "{dpi} DPI: gap {gap}");
+            }
             assert_eq!(outside.len(), 0, "{dpi} DPI: {outside:?}");
             assert_eq!(overlaps.len(), 0, "{dpi} DPI: {overlaps:?}");
             let mut list = RECT::default();
@@ -1474,19 +1417,18 @@ mod tests {
         for _ in 0..100 {
             let ui = window(defaults());
             let weak = Rc::downgrade(&ui);
-            assert!(ui.checked(WASAPI) && ui.checked(RPC));
+            assert!(ui.checked(RPC));
             assert_eq!(ui.send(KEY, CB_GETCOUNT, 0, 0), 24);
             for dpi in [96, 144, 192] {
                 assert_layout(&ui, dpi);
             }
             ui.set_advanced(true);
-            ui.send(SONIOX, BM_CLICK, 0, 0);
-            assert!(ui.checked(SONIOX) && !ui.checked(WASAPI));
             ui.send(KEY_MODE, BM_CLICK, 0, 0);
-            assert!(ui.checked(KEY_MODE) && !ui.checked(RPC) && ui.checked(SONIOX));
+            assert!(ui.checked(KEY_MODE) && !ui.checked(RPC));
             unsafe {
-                assert_eq!(IsWindowEnabled(ui.item(DETECT)), 0);
-                assert_ne!(IsWindowEnabled(ui.item(LOG)), 0);
+                for id in WATCH..=SELECT {
+                    assert_ne!(IsWindowEnabled(ui.item(id)), 0, "{id}");
+                }
                 assert_ne!(IsWindowEnabled(ui.item(KEY)), 0);
             }
             for dpi in [96, 144, 192] {
