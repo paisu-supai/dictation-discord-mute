@@ -5,7 +5,7 @@ use crate::{
 };
 use dictation_discord_mute::{
     config::{Config, ControlMode, DetectorKind},
-    i18n::{Text, system_lang},
+    i18n::{Lang, Text, system_lang},
     logging::Status,
     settings_model::{
         CandidateStatus, DetectedCandidate, LiveDetectorState, PRESETS, ProcessInputError,
@@ -32,7 +32,7 @@ use windows_sys::{
         },
         UI::{
             HiDpi::*,
-            Input::KeyboardAndMouse::{EnableWindow, SetFocus},
+            Input::KeyboardAndMouse::{EnableWindow, GetFocus, SetFocus},
             Shell::ShellExecuteW,
             WindowsAndMessaging::*,
         },
@@ -50,7 +50,8 @@ const STATUS_TIMER: usize = 1;
 const CLASS: *const u16 = w!("DictationDiscordMuteSettings");
 const STYLE: u32 = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
 const WIDTH: i32 = 866;
-const HEIGHT: i32 = 566;
+const HEIGHT_SIMPLE: i32 = 474;
+const HEIGHT_ADVANCED: i32 = 648;
 
 pub fn init(path: PathBuf, local: PathBuf) {
     PATHS.set((path, local)).unwrap();
@@ -90,6 +91,7 @@ struct Ui {
     h: HWND,
     destroying: Cell<bool>,
     font: Cell<HFONT>,
+    advanced: Cell<bool>,
     config: RefCell<Config>,
     startup: Cell<bool>,
     startup_status: AutostartStatus,
@@ -123,13 +125,20 @@ pub fn show() {
         let mut h = hwnd();
         if h.is_null() {
             let config = Config::load(path, local).unwrap_or_else(|_| Config::default_for(local));
+            let first = if config.detector == DetectorKind::Wasapi
+                && config.discord_rpc.client_id.is_empty()
+            {
+                DETECT
+            } else {
+                CLIENT
+            };
             h = create(config, autostart::status());
             if h.is_null() {
                 tray::message(tr("設定画面を開けません。", "Could not open settings."));
                 return;
             }
             ShowWindow(h, SW_SHOW);
-            SetFocus(GetDlgItem(h, CLIENT));
+            SetFocus(GetDlgItem(h, first));
         } else if IsIconic(h) != 0 {
             ShowWindow(h, SW_RESTORE);
         }
@@ -149,6 +158,11 @@ fn create(config: Config, startup_status: AutostartStatus) -> HWND {
             h: null_mut(),
             destroying: Cell::new(false),
             font: Cell::new(null_mut()),
+            advanced: Cell::new(
+                config.detector == DetectorKind::SonioxLog
+                    || config.mode == ControlMode::RpcReadKeybind
+                    || config.unmute_delay_ms != 100,
+            ),
             config: RefCell::new(config),
             startup: Cell::new(false),
             startup_status,
@@ -164,7 +178,7 @@ fn create(config: Config, startup_status: AutostartStatus) -> HWND {
             CW_USEDEFAULT,
             CW_USEDEFAULT,
             WIDTH,
-            HEIGHT,
+            HEIGHT_SIMPLE,
             null_mut(),
             null_mut(),
             GetModuleHandleW(null()),
@@ -257,165 +271,228 @@ const STARTUP: i32 = 34;
 const SAVE: i32 = 35;
 const LOGIN: i32 = 36;
 const CLOSE: i32 = 37;
+const GUIDE: i32 = 38;
+const ADVANCED: i32 = 39;
+const STARTUP_NOTE: i32 = 40;
+const LOG_LABEL: i32 = 41;
+const POLL_LABEL: i32 = 42;
+const DELAY_LABEL: i32 = 43;
 const LABEL: i32 = 100;
+const DETAILS: [i32; 12] = [
+    WASAPI,
+    SONIOX,
+    LOG_LABEL,
+    LOG,
+    POLL_LABEL,
+    POLL,
+    RPC,
+    KEY_MODE,
+    KEY,
+    WARNING,
+    DELAY_LABEL,
+    DELAY,
+];
 
 struct Control(i32, &'static str, &'static str, u32, [i32; 4]);
-fn controls() -> Vec<Control> {
-    let lang = system_lang();
+fn client_height(advanced: bool) -> i32 {
+    if advanced {
+        HEIGHT_ADVANCED
+    } else {
+        HEIGHT_SIMPLE
+    }
+}
+fn controls(lang: Lang, advanced: bool) -> Vec<Control> {
+    let footer = client_height(advanced) - 42;
+    let tr = |ja, en| if lang == Lang::Ja { ja } else { en };
     let t = |key| lang.text(key);
     let button = WS_TABSTOP;
     let radio = BS_AUTORADIOBUTTON as u32;
     let edit = WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL as u32;
     let list = WS_TABSTOP | WS_BORDER | WS_VSCROLL | LBS_NOINTEGRALHEIGHT as u32;
     vec![
-        Control(BAR, "STATIC", "", 0, [16, 10, 834, 48]),
-        Control(
-            WASAPI,
-            "BUTTON",
-            tr("WASAPI（汎用・推奨）", "WASAPI (recommended)"),
-            button | radio | WS_GROUP,
-            [16, 62, 220, 24],
-        ),
-        Control(
-            SONIOX,
-            "BUTTON",
-            tr("Soniox ログ監視", "Soniox log"),
-            radio,
-            [240, 62, 178, 24],
-        ),
-        Control(
-            LABEL,
-            "STATIC",
-            t(Text::WatchProcesses),
-            WS_GROUP,
-            [16, 92, 396, 20],
-        ),
-        Control(WATCH, "LISTBOX", "", list, [16, 114, 310, 64]),
-        Control(
-            REMOVE,
-            "BUTTON",
-            t(Text::Remove),
-            button,
-            [332, 114, 86, 27],
-        ),
-        Control(EXE, "EDIT", "", edit, [16, 184, 310, 25]),
-        Control(ADD, "BUTTON", t(Text::Add), button, [332, 183, 86, 27]),
-        Control(PRESET, "BUTTON", PRESETS[0], button, [16, 216, 198, 26]),
-        Control(
-            PRESET + 1,
-            "BUTTON",
-            PRESETS[1],
-            button,
-            [220, 216, 198, 26],
-        ),
-        Control(PRESET + 2, "BUTTON", PRESETS[2], button, [16, 246, 198, 26]),
-        Control(
-            PRESET + 3,
-            "BUTTON",
-            PRESETS[3],
-            button,
-            [220, 246, 198, 26],
-        ),
-        Control(
-            DETECT,
-            "BUTTON",
-            tr("マイク検出を開始", "Start mic detection"),
-            button,
-            [16, 283, 158, 28],
-        ),
+        Control(BAR, "STATIC", "", 0, [16, 6, 834, 54]),
+        Control(LABEL, "STATIC", t(Text::ChooseApp), 0, [16, 60, 414, 20]),
         Control(
             LABEL + 1,
             "STATIC",
             t(Text::Instructions),
             0,
-            [180, 289, 247, 22],
+            [16, 82, 414, 20],
         ),
-        Control(CANDIDATES, "LISTBOX", "", list, [16, 316, 402, 73]),
+        Control(
+            DETECT,
+            "BUTTON",
+            t(Text::Detect),
+            button,
+            [16, 106, 196, 27],
+        ),
+        Control(CANDIDATES, "LISTBOX", "", list, [16, 137, 414, 80]),
         Control(
             SELECT,
             "BUTTON",
             tr("選択を追加", "Add selected"),
             button,
-            [260, 394, 158, 27],
+            [270, 221, 160, 27],
         ),
         Control(
             LABEL + 2,
             "STATIC",
-            tr(
-                "Soniox ログのパス（空欄なら既定）",
-                "Soniox log path (blank for default)",
-            ),
+            t(Text::WatchProcesses),
             0,
-            [16, 427, 402, 20],
+            [16, 250, 414, 20],
         ),
-        Control(LOG, "EDIT", "", edit, [16, 448, 402, 25]),
+        Control(WATCH, "LISTBOX", "", list, [16, 272, 318, 52]),
+        Control(
+            REMOVE,
+            "BUTTON",
+            t(Text::Remove),
+            button,
+            [340, 272, 90, 27],
+        ),
+        Control(PRESET, "BUTTON", PRESETS[0], button, [16, 330, 204, 26]),
+        Control(
+            PRESET + 1,
+            "BUTTON",
+            PRESETS[1],
+            button,
+            [226, 330, 204, 26],
+        ),
+        Control(PRESET + 2, "BUTTON", PRESETS[2], button, [16, 360, 204, 26]),
+        Control(
+            PRESET + 3,
+            "BUTTON",
+            PRESETS[3],
+            button,
+            [226, 360, 204, 26],
+        ),
         Control(
             LABEL + 3,
             "STATIC",
-            tr("監視間隔（10～500 ミリ秒）", "Poll interval (10–500 ms)"),
+            t(Text::Executable),
             0,
-            [16, 482, 280, 23],
+            [16, 396, 112, 22],
         ),
-        Control(POLL, "EDIT", "", edit, [308, 479, 110, 25]),
+        Control(EXE, "EDIT", "", edit, [132, 392, 202, 26]),
+        Control(ADD, "BUTTON", t(Text::Add), button, [340, 392, 90, 27]),
         Control(
             LABEL + 4,
             "STATIC",
-            tr("Discord との接続", "Discord connection"),
+            t(Text::ConnectDiscord),
             0,
-            [448, 66, 402, 20],
+            [446, 60, 404, 20],
         ),
         Control(
             LABEL + 5,
             "STATIC",
-            tr(
-                "1. アプリを作り、OAuth2 で Public Client をオンにします。\r\n2. Redirect URI に https://127.0.0.1 を登録します。\r\n3. Application ID を下に貼り付けます。\r\nClient Secret は入力しないでください。",
-                "1. Create an app and enable Public Client under OAuth2.\r\n2. Register https://127.0.0.1 as a redirect URI.\r\n3. Paste the Application ID below.\r\nDo not enter your Client Secret.",
-            ),
+            t(Text::CreateApp),
             0,
-            [448, 92, 402, 82],
+            [446, 82, 404, 38],
+        ),
+        Control(
+            LABEL + 6,
+            "STATIC",
+            t(Text::PublicClient),
+            0,
+            [446, 120, 404, 36],
+        ),
+        Control(
+            LABEL + 7,
+            "STATIC",
+            t(Text::Redirects),
+            0,
+            [446, 156, 404, 36],
+        ),
+        Control(
+            LABEL + 8,
+            "STATIC",
+            t(Text::PasteId),
+            0,
+            [446, 192, 404, 36],
         ),
         Control(
             PORTAL,
             "BUTTON",
             t(Text::Portal),
             button,
-            [448, 178, 402, 28],
+            [446, 230, 404, 26],
         ),
         Control(
             COPY,
             "BUTTON",
             tr("https://127.0.0.1 をコピー", "Copy https://127.0.0.1"),
             button,
-            [448, 210, 402, 28],
+            [446, 260, 404, 26],
+        ),
+        Control(GUIDE, "BUTTON", t(Text::Guide), button, [446, 290, 404, 26]),
+        Control(
+            LABEL + 9,
+            "STATIC",
+            t(Text::ClientId),
+            0,
+            [446, 320, 404, 20],
+        ),
+        Control(CLIENT, "EDIT", "", edit, [446, 341, 404, 25]),
+        Control(
+            STARTUP,
+            "BUTTON",
+            t(Text::Autostart),
+            button | BS_AUTOCHECKBOX as u32,
+            [446, 369, 404, 22],
+        ),
+        Control(STARTUP_NOTE, "STATIC", "", 0, [446, 392, 404, 38]),
+        Control(
+            WASAPI,
+            "BUTTON",
+            tr("WASAPI（汎用・推奨）", "WASAPI (recommended)"),
+            button | radio | WS_GROUP,
+            [16, 436, 220, 24],
         ),
         Control(
-            LABEL + 6,
-            "STATIC",
-            "Application ID (client_id)",
-            0,
-            [448, 249, 402, 20],
+            SONIOX,
+            "BUTTON",
+            tr("Soniox ログ監視", "Soniox log"),
+            radio,
+            [242, 436, 188, 24],
         ),
-        Control(CLIENT, "EDIT", "", edit, [448, 270, 402, 26]),
+        Control(
+            LOG_LABEL,
+            "STATIC",
+            tr(
+                "Soniox ログのパス（空欄なら既定）",
+                "Soniox log path (blank for default)",
+            ),
+            WS_GROUP,
+            [16, 470, 414, 21],
+        ),
+        Control(LOG, "EDIT", "", edit, [16, 494, 414, 26]),
+        Control(
+            POLL_LABEL,
+            "STATIC",
+            tr("監視間隔（10～500 ミリ秒）", "Poll interval (10–500 ms)"),
+            0,
+            [16, 540, 280, 22],
+        ),
+        Control(POLL, "EDIT", "", edit, [320, 536, 110, 26]),
         Control(
             RPC,
             "BUTTON",
             tr("RPC 直接制御（推奨）", "RPC direct control (recommended)"),
             button | radio | WS_GROUP,
-            [448, 304, 402, 23],
+            [446, 436, 404, 24],
         ),
         Control(
             KEY_MODE,
             "BUTTON",
             tr("RPC 読み取り＋キーバインド", "Read RPC and send a key"),
             radio,
-            [448, 332, 295, 23],
+            [446, 468, 296, 24],
         ),
         Control(
             KEY,
             "COMBOBOX",
             "",
             button | WS_GROUP | CBS_DROPDOWNLIST as u32 | WS_VSCROLL,
-            [748, 330, 102, 220],
+            [748, 466, 102, 220],
         ),
         Control(
             WARNING,
@@ -425,27 +502,48 @@ fn controls() -> Vec<Control> {
                 "Set the same Toggle Mute key in Discord. Use F13–F24 to reduce accidental input in other apps.",
             ),
             0,
-            [448, 360, 402, 53],
+            [446, 500, 404, 58],
         ),
-        Control(LABEL + 7, "STATIC", t(Text::Delay), 0, [448, 420, 290, 21]),
-        Control(DELAY, "EDIT", "", edit, [748, 417, 102, 25]),
         Control(
-            STARTUP,
-            "BUTTON",
-            t(Text::Autostart),
-            button | BS_AUTOCHECKBOX as u32,
-            [448, 448, 402, 22],
+            DELAY_LABEL,
+            "STATIC",
+            t(Text::Delay),
+            0,
+            [446, 568, 296, 22],
         ),
-        Control(LABEL + 8, "STATIC", "", 0, [448, 472, 402, 48]),
+        Control(DELAY, "EDIT", "", edit, [748, 564, 102, 26]),
+        Control(
+            ADVANCED,
+            "BUTTON",
+            t(if advanced {
+                Text::HideAdvanced
+            } else {
+                Text::ShowAdvanced
+            }),
+            button,
+            [16, footer, 240, 30],
+        ),
         Control(
             SAVE,
             "BUTTON",
             t(Text::Connect),
             button | BS_DEFPUSHBUTTON as u32,
-            [334, 523, 184, 30],
+            [334, footer, 184, 30],
         ),
-        Control(LOGIN, "BUTTON", t(Text::Login), button, [526, 523, 184, 30]),
-        Control(CLOSE, "BUTTON", t(Text::Close), button, [718, 523, 132, 30]),
+        Control(
+            LOGIN,
+            "BUTTON",
+            t(Text::Login),
+            button,
+            [526, footer, 184, 30],
+        ),
+        Control(
+            CLOSE,
+            "BUTTON",
+            t(Text::Close),
+            button,
+            [718, footer, 132, 30],
+        ),
     ]
 }
 
@@ -489,7 +587,7 @@ impl Ui {
     }
     fn build(&self) -> bool {
         unsafe {
-            for Control(id, class, text, style, _) in controls() {
+            for Control(id, class, text, style, _) in controls(system_lang(), self.advanced.get()) {
                 if CreateWindowExW(
                     0,
                     wide(class).as_ptr(),
@@ -572,12 +670,40 @@ impl Ui {
                 "Move out of Temp before enabling startup.",
             ));
         }
-        self.set(LABEL + 8, &notes.join("\r\n"));
+        self.set(STARTUP_NOTE, &notes.join("\r\n"));
         self.modes();
         self.status();
         unsafe { SetTimer(self.h, STATUS_TIMER, 250, None) != 0 }
     }
+    fn height(&self) -> i32 {
+        client_height(self.advanced.get())
+    }
+    fn set_advanced(&self, advanced: bool) {
+        unsafe {
+            if !advanced {
+                let focus = GetFocus();
+                if DETAILS
+                    .iter()
+                    .any(|&id| self.item(id) == focus || IsChild(self.item(id), focus) != 0)
+                {
+                    SetFocus(self.item(ADVANCED));
+                }
+            }
+            self.advanced.set(advanced);
+            self.set(
+                ADVANCED,
+                system_lang().text(if advanced {
+                    Text::HideAdvanced
+                } else {
+                    Text::ShowAdvanced
+                }),
+            );
+            self.modes();
+            self.layout(GetDpiForWindow(self.h), None);
+        }
+    }
     fn layout(&self, dpi: u32, pos: Option<RECT>) {
+        let height = self.height();
         unsafe {
             let mut bounds = RECT::default();
             AdjustWindowRectExForDpi(&mut bounds, STYLE, 0, WS_EX_CONTROLPARENT, dpi);
@@ -597,12 +723,12 @@ impl Ui {
             let scale = work.map_or(dpi as i32, |r| {
                 (dpi as i32)
                     .min((r.right - r.left - frame_w) * 96 / WIDTH)
-                    .min((r.bottom - r.top - frame_h) * 96 / HEIGHT)
+                    .min((r.bottom - r.top - frame_h) * 96 / height)
                     .max(48)
             });
             let px = |v: i32| (v * scale + 48) / 96;
             let width = px(WIDTH) + frame_w;
-            let height = px(HEIGHT) + frame_h;
+            let height = px(height) + frame_h;
             if let Some(r) = work {
                 at.left = at.left.min(r.right - width).max(r.left);
                 at.top = at.top.min(r.bottom - height).max(r.top);
@@ -629,11 +755,11 @@ impl Ui {
             ) != 0
             {
                 metrics.lfMessageFont.lfHeight =
-                    metrics.lfMessageFont.lfHeight * scale / dpi.max(1) as i32;
+                    (metrics.lfMessageFont.lfHeight * scale / dpi.max(1) as i32).max(-px(12));
                 let font = CreateFontIndirectW(&metrics.lfMessageFont);
                 if !font.is_null() {
                     let old = self.font.replace(font);
-                    for Control(id, ..) in controls() {
+                    for Control(id, ..) in controls(system_lang(), self.advanced.get()) {
                         self.send(id, WM_SETFONT, font as usize, 1);
                     }
                     if !old.is_null() {
@@ -641,7 +767,7 @@ impl Ui {
                     }
                 }
             }
-            for Control(id, _, _, _, [x, y, w, h]) in controls() {
+            for Control(id, _, _, _, [x, y, w, h]) in controls(system_lang(), self.advanced.get()) {
                 MoveWindow(self.item(id), px(x), px(y), px(w), px(h), 1);
             }
         }
@@ -656,12 +782,19 @@ impl Ui {
         }
         let starting = self.live.borrow().starting;
         self.enable(DETECT, wasapi && !starting);
-        self.enable(LOG, !wasapi);
-        self.enable(POLL, !wasapi);
+        let advanced = self.advanced.get();
         let key = self.checked(KEY_MODE);
-        self.enable(KEY, key);
-        unsafe {
-            ShowWindow(self.item(WARNING), if key { SW_SHOW } else { SW_HIDE });
+        for id in DETAILS {
+            let visible = advanced && (id != WARNING || key);
+            let enabled = match id {
+                LOG | LOG_LABEL | POLL | POLL_LABEL => !wasapi,
+                KEY => key,
+                _ => true,
+            };
+            unsafe {
+                ShowWindow(self.item(id), if visible { SW_SHOW } else { SW_HIDE });
+            }
+            self.enable(id, visible && enabled);
         }
     }
     fn status(&self) {
@@ -669,6 +802,15 @@ impl Ui {
         let lang = system_lang();
         let mut lines = vec![if s.authorizing {
             lang.text(Text::Authorizing)
+        } else if s.status == Status::Setup {
+            lang.text(Text::SetupBanner)
+        } else if s.status == Status::Ready
+            && !s.warning
+            && !s.login_pending
+            && s.recovery.is_none()
+            && matches!(s.apply, ApplyState::Idle | ApplyState::Applied { .. })
+        {
+            lang.text(Text::ReadyBanner)
         } else {
             lang.status(s.status)
         }];
@@ -740,15 +882,20 @@ impl Ui {
                     self.add(&c.executable)
                 }
             }
-            PORTAL => unsafe {
-                if ShellExecuteW(
-                    self.h,
-                    w!("open"),
-                    w!("https://discord.com/developers/applications"),
-                    null(),
-                    null(),
-                    SW_SHOWNORMAL,
-                ) as isize
+            ADVANCED => self.set_advanced(!self.advanced.get()),
+            PORTAL | GUIDE => unsafe {
+                let url = if id == PORTAL {
+                    w!("https://discord.com/developers/applications")
+                } else if system_lang() == Lang::Ja {
+                    w!(
+                        "https://github.com/paisu-supai/dictation-discord-mute#2-discord-に自分用のアプリを登録する"
+                    )
+                } else {
+                    w!(
+                        "https://github.com/paisu-supai/dictation-discord-mute/blob/main/README.en.md#2-register-a-personal-discord-application"
+                    )
+                };
+                if ShellExecuteW(self.h, w!("open"), url, null(), null(), SW_SHOWNORMAL) as isize
                     <= 32
                 {
                     self.alert(tr(
@@ -783,11 +930,8 @@ impl Ui {
             })),
         }
     }
-    fn save(&self) {
-        if tray::snapshot().apply.pending() {
-            return;
-        }
-        let (path, local) = PATHS.get().unwrap();
+    fn read_config(&self) -> Result<Config, (i32, Text)> {
+        let local = &PATHS.get().unwrap().1;
         let mut cfg = self.config.borrow().clone();
         cfg.detector = if self.checked(WASAPI) {
             DetectorKind::Wasapi
@@ -807,9 +951,46 @@ impl Ui {
             cfg.soniox.poll_interval_ms = self.get(POLL).parse().unwrap_or(0);
         }
         if cfg.validate_connectable(local).is_err() {
-            self.alert(tr("数字の Application ID、監視するアプリまたはログの絶対パス、監視間隔（10～500）、解除時間（0～5000）を確認してください。","Check the numeric Application ID, monitored apps or absolute log path, poll interval (10–500) and delay (0–5000)."));
+            let id = &cfg.discord_rpc.client_id;
+            let error = if id.starts_with('0')
+                || !id.bytes().all(|b| b.is_ascii_digit())
+                || id.parse::<u64>().is_err()
+            {
+                (CLIENT, Text::InvalidClientId)
+            } else if cfg.detector == DetectorKind::Wasapi && cfg.wasapi.watch_processes.is_empty()
+            {
+                (EXE, Text::MissingApp)
+            } else if !cfg.soniox.log_path.is_absolute() {
+                (LOG, Text::InvalidLog)
+            } else if !(10..=500).contains(&cfg.soniox.poll_interval_ms) {
+                (POLL, Text::InvalidPoll)
+            } else if cfg.unmute_delay_ms > 5000 {
+                (DELAY, Text::InvalidDelay)
+            } else {
+                (EXE, Text::InvalidProcess)
+            };
+            if DETAILS.contains(&error.0) && !self.advanced.get() {
+                self.set_advanced(true);
+            }
+            return Err(error);
+        }
+        Ok(cfg)
+    }
+    fn save(&self) {
+        if tray::snapshot().apply.pending() {
             return;
         }
+        let (path, local) = PATHS.get().unwrap();
+        let cfg = match self.read_config() {
+            Ok(cfg) => cfg,
+            Err((field, message)) => {
+                self.alert(system_lang().text(message));
+                unsafe {
+                    SetFocus(self.item(field));
+                }
+                return;
+            }
+        };
         if cfg.save(path, local).is_err() {
             self.alert(system_lang().text(Text::SaveFailed));
             return;
@@ -822,7 +1003,7 @@ impl Ui {
             if autostart::set_enabled(enabled).is_ok() {
                 self.startup.set(enabled);
                 self.set(
-                    LABEL + 8,
+                    STARTUP_NOTE,
                     if autostart::running_from_temp() {
                         system_lang().text(Text::TempWarning)
                     } else {
@@ -854,7 +1035,7 @@ impl Ui {
                 RETIRED.with_borrow_mut(|workers| workers.push(probe));
             }
             if !self.destroying.get() {
-                self.set(DETECT, tr("マイク検出を開始", "Start mic detection"));
+                self.set(DETECT, system_lang().text(Text::Detect));
                 self.enable(DETECT, self.checked(WASAPI));
                 self.refresh_rows();
             }
@@ -900,7 +1081,7 @@ impl Ui {
                 return;
             }
             Tick::Ready => {
-                self.set(DETECT, tr("マイク検出を停止", "Stop mic detection"));
+                self.set(DETECT, system_lang().text(Text::Stop));
                 self.enable(DETECT, true);
             }
             Tick::Changed => {}
@@ -1038,30 +1219,279 @@ fn copy_redirect(h: HWND) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
+
+    fn defaults() -> Config {
+        static INIT: std::sync::Once = std::sync::Once::new();
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target");
+        INIT.call_once(|| init(root.join("test-settings.toml"), root.clone()));
+        Config::default_for(&root)
+    }
+
+    fn window(cfg: Config) -> Rc<Ui> {
+        lookup(create(cfg, AutostartStatus::Disabled)).unwrap()
+    }
+
+    fn visible(ui: &Ui, id: i32) -> bool {
+        unsafe { GetWindowLongW(ui.item(id), GWL_STYLE) as u32 & WS_VISIBLE != 0 }
+    }
+
+    fn tab_order(ui: &Ui) -> Vec<i32> {
+        let mut item = ui.item(ADVANCED);
+        let mut order = Vec::new();
+        unsafe {
+            loop {
+                item = GetNextDlgTabItem(ui.h, item, 0);
+                assert!(!item.is_null());
+                let id = GetDlgCtrlID(item);
+                assert!(!order.contains(&id));
+                order.push(id);
+                if id == ADVANCED {
+                    return order;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn initial_expansion_follows_nondefault_modes_and_delay() {
+        for i in 0..4 {
+            let mut cfg = defaults();
+            match i {
+                1 => cfg.detector = DetectorKind::SonioxLog,
+                2 => cfg.mode = ControlMode::RpcReadKeybind,
+                3 => cfg.unmute_delay_ms = 0,
+                _ => {}
+            }
+            let ui = window(cfg);
+            assert_eq!(ui.advanced.get(), i != 0);
+            assert_eq!(visible(&ui, DELAY), i != 0);
+            assert_eq!(visible(&ui, WARNING), i == 2);
+            close();
+        }
+    }
+
+    #[test]
+    fn collapsing_moves_focus_to_toggle() {
+        let ui = window(defaults());
+        ui.set_advanced(true);
+        unsafe {
+            SetFocus(ui.item(DELAY));
+            assert_eq!(GetFocus(), ui.item(DELAY));
+            ui.set_advanced(false);
+            assert_eq!(GetFocus(), ui.item(ADVANCED));
+        }
+        close();
+    }
+
+    #[test]
+    fn collapsed_controls_leave_tab_order_and_keep_values() {
+        let ui = window(defaults());
+        ui.set(CLIENT, "123");
+        ui.send(ADVANCED, BM_CLICK, 0, 0);
+        assert!(!visible(&ui, WARNING));
+        ui.send(SONIOX, BM_CLICK, 0, 0);
+        ui.send(KEY_MODE, BM_CLICK, 0, 0);
+        ui.set(LOG, r"C:\dictation.log");
+        ui.set(POLL, "42");
+        ui.set(DELAY, "750");
+        ui.send(KEY, CB_SETCURSEL, 12, 0);
+        let tabs = tab_order(&ui);
+        for id in [LOG, POLL, KEY, DELAY] {
+            assert!(tabs.contains(&id), "{tabs:?}");
+        }
+        assert!(visible(&ui, WARNING));
+        ui.send(ADVANCED, BM_CLICK, 0, 0);
+        let tabs = tab_order(&ui);
+        assert!(tabs.contains(&CLIENT) && tabs.contains(&CLOSE));
+        for id in DETAILS {
+            assert!(!visible(&ui, id), "{id}");
+            assert_eq!(unsafe { IsWindowEnabled(ui.item(id)) }, 0, "{id}");
+            assert!(!tabs.contains(&id));
+        }
+        for id in WATCH..=SELECT {
+            assert_eq!(unsafe { IsWindowEnabled(ui.item(id)) }, 0, "{id}");
+        }
+        let cfg = ui.read_config().unwrap();
+        assert_eq!(cfg.detector, DetectorKind::SonioxLog);
+        assert_eq!(cfg.mode, ControlMode::RpcReadKeybind);
+        assert_eq!(cfg.keybind.toggle_mute, "F13");
+        assert_eq!(cfg.unmute_delay_ms, 750);
+        assert_eq!(cfg.soniox.log_path, PathBuf::from(r"C:\dictation.log"));
+        assert_eq!(cfg.soniox.poll_interval_ms, 42);
+        close();
+    }
+
+    #[test]
+    fn validation_reveals_only_the_section_with_the_error() {
+        let ui = window(defaults());
+        for id in ["", "012", "abc", "18446744073709551616"] {
+            ui.set(CLIENT, id);
+            assert_eq!(
+                ui.read_config().err(),
+                Some((CLIENT, Text::InvalidClientId))
+            );
+        }
+        ui.set(CLIENT, "123");
+        ui.send(WATCH, LB_SETCURSEL, 0, 0);
+        ui.command(REMOVE);
+        assert_eq!(ui.read_config().err(), Some((EXE, Text::MissingApp)));
+        assert!(!ui.advanced.get());
+        ui.command(PRESET);
+        ui.set(DELAY, "oops");
+        assert_eq!(ui.read_config().err(), Some((DELAY, Text::InvalidDelay)));
+        assert!(visible(&ui, DELAY));
+        ui.set(DELAY, "100");
+        ui.send(SONIOX, BM_CLICK, 0, 0);
+        for (field, value, error) in [
+            (LOG, "relative", Text::InvalidLog),
+            (POLL, "501", Text::InvalidPoll),
+        ] {
+            ui.set(field, value);
+            ui.set_advanced(false);
+            assert_eq!(ui.read_config().err(), Some((field, error)));
+            assert!(visible(&ui, field));
+            assert_ne!(unsafe { IsWindowEnabled(ui.item(field)) }, 0);
+            ui.set(field, "");
+        }
+        close();
+    }
+
+    #[test]
+    fn labels_fit_in_both_languages() {
+        let ui = window(defaults());
+        for advanced in [false, true] {
+            ui.set_advanced(advanced);
+            if advanced {
+                ui.send(KEY_MODE, BM_CLICK, 0, 0);
+            }
+            for dpi in [96, 144, 192] {
+                ui.layout(dpi, None);
+                unsafe {
+                    let dc = GetDC(ui.h);
+                    let old = SelectObject(dc, ui.font.get());
+                    for lang in [Lang::Ja, Lang::En] {
+                        for Control(id, class, text, style, _) in controls(lang, advanced) {
+                            if !visible(&ui, id) || !matches!(class, "STATIC" | "BUTTON") {
+                                continue;
+                            }
+                            let mut rect = RECT::default();
+                            GetClientRect(ui.item(id), &mut rect);
+                            let mut bounds = rect;
+                            let flags = if class == "BUTTON" || id == LABEL + 1 {
+                                DT_SINGLELINE
+                            } else {
+                                DT_WORDBREAK
+                            };
+                            let text = if id == BAR {
+                                lang.text(Text::SetupBanner)
+                            } else {
+                                text
+                            };
+                            if text.is_empty() {
+                                continue;
+                            }
+                            assert!(
+                                DrawTextW(
+                                    dc,
+                                    wide(text).as_ptr(),
+                                    -1,
+                                    &mut bounds,
+                                    flags | DT_CALCRECT,
+                                ) > 0
+                            );
+                            let padding = if class == "BUTTON" {
+                                if style & 0xf == BS_AUTORADIOBUTTON as u32 || id == STARTUP {
+                                    20
+                                } else {
+                                    8
+                                }
+                            } else {
+                                0
+                            };
+                            assert!(
+                                bounds.right + padding <= rect.right
+                                    && bounds.bottom <= rect.bottom,
+                                "{dpi} DPI {text}: {}x{} in {}x{}",
+                                bounds.right,
+                                bounds.bottom,
+                                rect.right,
+                                rect.bottom
+                            );
+                        }
+                    }
+                    SelectObject(dc, old);
+                    ReleaseDC(ui.h, dc);
+                }
+            }
+        }
+        close();
+    }
+    fn assert_layout(ui: &Ui, dpi: u32) {
+        ui.layout(dpi, None);
+        assert!(!ui.font.get().is_null());
+        unsafe {
+            let mut client = RECT::default();
+            let mut origin = POINT::default();
+            assert_ne!(GetClientRect(ui.h, &mut client), 0);
+            assert_ne!(ClientToScreen(ui.h, &mut origin), 0);
+            let mut rects: Vec<(i32, RECT)> = vec![];
+            let mut outside = vec![];
+            let mut overlaps = vec![];
+            for Control(id, ..) in controls(system_lang(), ui.advanced.get()) {
+                if !visible(ui, id) {
+                    continue;
+                }
+                let mut r = RECT::default();
+                assert_ne!(GetWindowRect(ui.item(id), &mut r), 0);
+                OffsetRect(&mut r, -origin.x, -origin.y);
+                assert!(r.right > r.left && r.bottom > r.top);
+                if r.left < 0 || r.top < 0 || r.right > client.right || r.bottom > client.bottom {
+                    outside.push(id);
+                }
+                for (other, rect) in &rects {
+                    if IntersectRect(&mut RECT::default(), &r, rect) != 0 {
+                        overlaps.push((*other, id));
+                    }
+                }
+                rects.push((id, r));
+            }
+            assert_eq!(outside.len(), 0, "{dpi} DPI: {outside:?}");
+            assert_eq!(overlaps.len(), 0, "{dpi} DPI: {overlaps:?}");
+            let mut list = RECT::default();
+            GetClientRect(ui.item(CANDIDATES), &mut list);
+            let row = ui.send(CANDIDATES, LB_GETITEMHEIGHT, 0, 0) as i32;
+            assert!(
+                row > 0 && list.bottom >= 4 * row,
+                "{dpi} DPI: {} vs 4 x {row}",
+                list.bottom
+            );
+        }
+    }
+
     #[test]
     fn hidden_windows_release_state_and_rebuild_at_new_dpi() {
-        let dir = tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
-        let root = dir.path();
-        init(root.join("config.toml"), root.to_owned());
         for _ in 0..100 {
-            let h = create(Config::default_for(root), AutostartStatus::Disabled);
-            assert!(!h.is_null());
-            let ui = lookup(h).unwrap();
+            let ui = window(defaults());
             let weak = Rc::downgrade(&ui);
             assert!(ui.checked(WASAPI) && ui.checked(RPC));
             assert_eq!(ui.send(KEY, CB_GETCOUNT, 0, 0), 24);
+            for dpi in [96, 144, 192] {
+                assert_layout(&ui, dpi);
+            }
+            ui.set_advanced(true);
             ui.send(SONIOX, BM_CLICK, 0, 0);
             assert!(ui.checked(SONIOX) && !ui.checked(WASAPI));
             ui.send(KEY_MODE, BM_CLICK, 0, 0);
             assert!(ui.checked(KEY_MODE) && !ui.checked(RPC) && ui.checked(SONIOX));
             unsafe {
-                use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
                 assert_eq!(IsWindowEnabled(ui.item(DETECT)), 0);
                 assert_ne!(IsWindowEnabled(ui.item(LOG)), 0);
                 assert_ne!(IsWindowEnabled(ui.item(KEY)), 0);
             }
-            ui.layout(144, None);
-            assert!(!ui.font.get().is_null());
+            for dpi in [96, 144, 192] {
+                assert_layout(&ui, dpi);
+            }
             drop(ui);
             close();
             assert!(hwnd().is_null() && weak.upgrade().is_none());
