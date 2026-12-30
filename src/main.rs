@@ -66,7 +66,7 @@ fn main() {
             return;
         }
         if run(probe).is_err() {
-            tray::message("設定ファイルまたは保存先を確認してください。")
+            tray::message("設定ファイル、保存先、録音デバイスの状態を確認してください。")
         }
     }
 }

@@ -214,7 +214,15 @@ unsafe extern "system" fn ctrl(signal: u32) -> i32 {
 }
 pub fn probe(json: bool) -> io::Result<()> {
     unsafe {
-        AttachConsole(ATTACH_PARENT_PROCESS);
+        if AttachConsole(ATTACH_PARENT_PROCESS) == 0 {
+            let error = io::Error::last_os_error();
+            if GetConsoleProcessList(&mut 0, 1) == 0 {
+                return Err(error);
+            }
+        }
+        if SetConsoleCtrlHandler(None, 0) == 0 {
+            return Err(io::Error::last_os_error());
+        }
         if SetConsoleCtrlHandler(Some(ctrl), 1) == 0 {
             return Err(io::Error::last_os_error());
         }
