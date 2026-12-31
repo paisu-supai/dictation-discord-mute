@@ -1,11 +1,11 @@
 [package]
-name = "dictation-discord-mute"
-version = "0.2.0"
+name = "hushcord"
+version = "0.3.0"
 edition = "2024"
 
 license = "MIT"
 description = "Mute Discord during dictation on Windows using WASAPI capture session notifications"
-repository = "https://github.com/paisu-supai/dictation-discord-mute"
+repository = "https://github.com/paisu-supai/hushcord"
 keywords = ["discord", "mute", "dictation", "voice-typing", "windows"]
 
 [dependencies]

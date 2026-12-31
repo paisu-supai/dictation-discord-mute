@@ -3,7 +3,7 @@ use crate::{
     detector::LiveProbe,
     tray::{self, ApplyState, Menu, Reason, tr},
 };
-use dictation_discord_mute::{
+use hushcord::{
     config::{Config, ControlMode},
     i18n::{Lang, Text, system_lang},
     logging::Status,
@@ -47,7 +47,7 @@ thread_local! {
     static NEXT_TIMER: Cell<usize> = const {Cell::new(2)};
 }
 const STATUS_TIMER: usize = 1;
-const CLASS: *const u16 = w!("DictationDiscordMuteSettings");
+const CLASS: *const u16 = w!("HushCordSettings");
 const STYLE: u32 = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
 const WIDTH: i32 = 866;
 const HEIGHT_SIMPLE: i32 = 474;
@@ -151,7 +151,7 @@ fn create(config: Config, startup_status: AutostartStatus) -> HWND {
         } else {
             Text::Settings
         };
-        let title = format!("Dictation Discord Mute  |  {}", system_lang().text(title));
+        let title = format!("HushCord  |  {}", system_lang().text(title));
         let mut slot = Some(Box::new(SettingsState(Rc::new(Ui {
             h: null_mut(),
             destroying: Cell::new(false),
@@ -524,7 +524,7 @@ impl Ui {
             MessageBoxW(
                 self.h,
                 wide(s).as_ptr(),
-                w!("Dictation Discord Mute"),
+                w!("HushCord"),
                 MB_ICONWARNING | MB_OK,
             );
         }
@@ -810,11 +810,11 @@ impl Ui {
                     w!("https://discord.com/developers/applications")
                 } else if system_lang() == Lang::Ja {
                     w!(
-                        "https://github.com/paisu-supai/dictation-discord-mute#2-discord-に自分用のアプリを登録する"
+                        "https://github.com/paisu-supai/hushcord#2-discord-に自分用のアプリを登録する"
                     )
                 } else {
                     w!(
-                        "https://github.com/paisu-supai/dictation-discord-mute/blob/main/README.en.md#2-register-a-personal-discord-application"
+                        "https://github.com/paisu-supai/hushcord/blob/main/README.en.md#2-register-a-personal-discord-application"
                     )
                 };
                 if ShellExecuteW(self.h, w!("open"), url, null(), null(), SW_SHOWNORMAL) as isize

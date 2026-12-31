@@ -1,6 +1,6 @@
 use crate::settings_ui;
-use dictation_discord_mute::i18n::{Lang, Text, copy_utf16_bounded, system_lang};
-use dictation_discord_mute::{logging::Status, wide};
+use hushcord::i18n::{Lang, Text, copy_utf16_bounded, system_lang};
+use hushcord::{logging::Status, wide};
 use std::{
     path::PathBuf,
     sync::atomic::{AtomicBool, Ordering},
@@ -145,12 +145,12 @@ pub fn tr(ja: &'static str, en: &'static str) -> &'static str {
     }
 }
 fn open_message() -> u32 {
-    unsafe { RegisterWindowMessageW(w!("DictationDiscordMuteOpenSettings")) }
+    unsafe { RegisterWindowMessageW(w!("HushCordOpenSettings")) }
 }
 pub fn show_existing() {
     unsafe {
         let msg = open_message();
-        let hwnd = FindWindowW(w!("DictationDiscordMute"), null());
+        let hwnd = FindWindowW(w!("HushCord"), null());
         if hwnd.is_null() || msg == 0 || PostMessageW(hwnd, msg, 0, 0) == 0 {
             message(tr("すでに起動しています。", "Already running."));
         }
@@ -265,7 +265,7 @@ pub fn message(text: &str) {
         MessageBoxW(
             null_mut(),
             wide(text).as_ptr(),
-            w!("Dictation Discord Mute"),
+            w!("HushCord"),
             MB_OK | MB_ICONWARNING,
         );
     }
@@ -332,7 +332,7 @@ pub fn start(
             settings_ui::init(path);
         }
         let instance = GetModuleHandleW(null());
-        let class = w!("DictationDiscordMute");
+        let class = w!("HushCord");
         TASKBAR
             .set(RegisterWindowMessageW(w!("TaskbarCreated")))
             .unwrap();

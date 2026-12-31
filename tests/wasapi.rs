@@ -1,4 +1,4 @@
-use dictation_discord_mute::{
+use hushcord::{
     config::executable,
     state::DetectorEvent::*,
     wasapi::{Change::*, Origin::*, *},

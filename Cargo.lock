@@ -104,24 +104,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "dictation-discord-mute"
-version = "0.2.0"
-dependencies = [
- "base64 0.22.1",
- "getrandom 0.4.4",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "toml",
- "ureq",
- "windows",
- "windows-core",
- "windows-sys 0.61.2",
- "zeroize",
-]
-
-[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -218,6 +200,24 @@ name = "httparse"
 version = "1.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
+
+[[package]]
+name = "hushcord"
+version = "0.3.0"
+dependencies = [
+ "base64 0.22.1",
+ "getrandom 0.4.4",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "toml",
+ "ureq",
+ "windows",
+ "windows-core",
+ "windows-sys 0.61.2",
+ "zeroize",
+]
 
 [[package]]
 name = "indexmap"

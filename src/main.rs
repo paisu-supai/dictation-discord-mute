@@ -5,7 +5,7 @@ mod integrity;
 mod settings_ui;
 mod tray;
 use detector::Detector;
-use dictation_discord_mute::{
+use hushcord::{
     config::Config,
     discord_rpc::Rpc,
     i18n::{Text, system_lang},
@@ -60,11 +60,7 @@ fn main() {
         return;
     }
     unsafe {
-        let mutex = CreateMutexW(
-            std::ptr::null(),
-            0,
-            w!("Local\\DictationDiscordMuteSingleInstance"),
-        );
+        let mutex = CreateMutexW(std::ptr::null(), 0, w!("Local\\HushCordSingleInstance"));
         if mutex.is_null() {
             tray::message(tray::tr(
                 "単一起動を確認できません。",
@@ -407,7 +403,7 @@ fn pending_reason(state: &Controller, auth_busy: bool) -> Reason {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dictation_discord_mute::config::ControlMode;
+    use hushcord::config::ControlMode;
     #[test]
     fn login_waits_through_recording_and_owned_mute() {
         let mut state = Controller::new(ControlMode::Rpc, 100);

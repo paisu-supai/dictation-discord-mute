@@ -51,7 +51,7 @@ impl Lang {
         }
     }
     pub fn tooltip(self, status: Status) -> String {
-        format!("Dictation Discord Mute - {}", self.status(status))
+        format!("HushCord - {}", self.status(status))
     }
 }
 

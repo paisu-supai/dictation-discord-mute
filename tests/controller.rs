@@ -2,7 +2,7 @@ use AudioState::*;
 use DiscordVoiceState::*;
 use Event::*;
 use MuteOwnership as O;
-use dictation_discord_mute::{config::ControlMode::*, state::*};
+use hushcord::{config::ControlMode::*, state::*};
 fn voice(audio: AudioState) -> DiscordVoiceState {
     InCall {
         session: VoiceSession {
@@ -136,7 +136,7 @@ fn bdd17_no_second_key() {
     let mut c = Controller::new(RpcReadKeybind, 100);
     c.step(0, observed(Unmuted));
     let mut sends = 0;
-    let mut r = dictation_discord_mute::discord_rpc::Rpc::new(
+    let mut r = hushcord::discord_rpc::Rpc::new(
         "1".into(),
         RpcReadKeybind,
         tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target"))

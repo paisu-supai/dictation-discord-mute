@@ -162,7 +162,7 @@ mod tests {
         let path = format!("C:\\{}🎙.exe", "a".repeat(249));
         let value = command(Path::new(&path), |_| true).unwrap();
         assert_eq!(value.len(), 261);
-        assert_eq!(value, dictation_discord_mute::wide(&format!("\"{path}\"")));
+        assert_eq!(value, hushcord::wide(&format!("\"{path}\"")));
         for bad in [format!("{path}x"), "a\"b".into(), "a\0b".into()] {
             assert!(command(Path::new(&bad), |_| true).is_err());
         }
@@ -175,12 +175,12 @@ mod tests {
         for (path, expected) in [(drive, r"C:\My App\app.exe"), (unc, unc.to_str().unwrap())] {
             assert_eq!(
                 command(path, |_| true).unwrap(),
-                dictation_discord_mute::wide(&format!("\"{expected}\""))
+                hushcord::wide(&format!("\"{expected}\""))
             );
         }
         assert_eq!(
             command(drive, |p| p == drive).unwrap(),
-            dictation_discord_mute::wide(&format!("\"{}\"", drive.display()))
+            hushcord::wide(&format!("\"{}\"", drive.display()))
         );
         assert!(
             command(

@@ -1,4 +1,4 @@
-use dictation_discord_mute::{
+use hushcord::{
     config::Config,
     logging::{Log, Status},
     wincred::Secret,
