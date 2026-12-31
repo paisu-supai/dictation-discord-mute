@@ -2,141 +2,147 @@
 
 [日本語](README.md) | **English** · [Demo video](https://github.com/paisu-supai/hushcord/blob/main/docs/demo.mp4) · [MIT license](LICENSE) · [View with images on GitHub](https://github.com/paisu-supai/hushcord/blob/main/README.en.md)
 
-On Windows 10 and 11, this tray app mutes your microphone in a Discord desktop call when you start dictating. It only unmutes if it can confirm that it muted you in the same call. An existing manual mute stays in place. If you unmute by hand during dictation, the app waits for the next recording before muting again.
+This English version was translated from the Japanese README by PLaMo 3 Translate 2B, and then corrected where it was wrong.
 
-HushCord is an independent open-source tool and is not affiliated with Discord Inc.
+When you start dictation on Windows 10 or 11, HushCord mutes your microphone in the Discord desktop app during a call. Once you've finished dictating, HushCord only unmutes it if it can confirm that it muted you in the same call. If you manually muted it beforehand, it will remain muted. If you unmute it manually while dictating, HushCord won't automatically mute you again until your next dictation session.
 
-**Others may hear the first part of your sentence.** Mute manually before saying anything private.
+HushCord is an independent, open-source tool with no affiliation with Discord.
 
-## Get started in three steps
+**Others on the call may briefly hear you when you start speaking.** When speaking about something you don't want them to hear, manually mute yourself first.
+
+## 3 Steps from Download to Connection
 
 1. Download the [Windows x64 ZIP](https://github.com/paisu-supai/hushcord/releases/latest/download/hushcord-windows-x64.zip).
-2. Right-click the ZIP, choose **Extract All** and pick a folder you plan to keep. Start the Discord desktop app, then open `hushcord.exe` in the extracted folder.
-3. Settings opens automatically the first time you run HushCord. Choose your dictation app in [Step 1](#1-choose-your-dictation-app) on the left and enter your Client ID in [Step 2](#2-register-a-personal-discord-application) on the right. Click [Save and connect](#3-connect-to-discord-and-check-the-mute-indicator) at the bottom of the window.
+2. Right-click the ZIP file and select "Extract All" to extract the files to a folder you'll use in the future. Launch the Discord desktop app, then open `hushcord.exe` in the extracted folder.
+3. The first time you use the app, the settings screen will open automatically. Select a dictation app in [Step 1](#1-choose-your-dictation-app) on the left, and enter your Client ID in [Step 2](#2-register-a-personal-discord-application) on the right. Finally, click [Save and connect](#3-connect-to-discord-and-test-muting) at the bottom of the screen.
 
-![Initial setup window](docs/setup-overview.png)
+![Initial Setup Screen](docs/setup-overview.png)
 
-The downloaded copy of HushCord is unsigned, so SmartScreen may warn you the first time you open it. Select **More info** → **Run anyway** to start HushCord.
-You can check the ZIP's hash against [SHA256SUMS.txt](https://github.com/paisu-supai/hushcord/releases/latest/download/SHA256SUMS.txt) on the [release page](https://github.com/paisu-supai/hushcord/releases/latest).
-If Smart App Control is enabled on Windows 11, you'll need to [build from source](#build-and-run-diagnostics).
+The distributed version of HushCord is not digitally signed, which may cause a SmartScreen warning upon first launch. You can launch it by selecting "More info" → "Run anyway".
+The ZIP hash can be verified against [SHA256SUMS.txt](https://github.com/paisu-supai/hushcord/releases/latest/download/SHA256SUMS.txt) on the [releases page](https://github.com/paisu-supai/hushcord/releases/latest).
+If Smart App Control is enabled in Windows 11, you must [build from source](#build-from-source-and-test).
 
-## First-time setup and testing
+## Initial Setup and Testing
 
 ### 1. Choose your dictation app
 
-1. On the left side of Settings, click **Start mic detection**.
-2. Start and stop dictation once in the app you normally use.
-3. Select the row marked **Confirmed** and click **Add selected**. Skip this step if the app is already under **Apps to monitor**. Select any app you don't want to monitor and click **Remove**.
+1. On the left side of the settings screen, click "Start mic detection".
+2. In the app you usually use, turn dictation on once and then off.
+3. Select the row marked "Confirmed" and click "Add selected". If the app is already in "Apps to monitor", you don't need to add it again. For apps you don't use, select them from the list and click "Remove".
 
-To skip mic detection, click a preset button below **Apps to monitor** in the lower left (`TextInputHost.exe`, `soniox.exe`, `Wispr Flow.exe` or `AquaVoice.exe`). You can also enter the executable name in the field below the presets and click **Add**.
+To add an app without using mic detection, click any of the buttons for `TextInputHost.exe`, `soniox.exe`, `Wispr Flow.exe`, or `AquaVoice.exe` under "Apps to monitor" in the bottom-left corner of the screen. You can also enter a name in the "Executable name" field and click "Add".
 
 ### 2. Register a personal Discord application
 
-You'll need a Client ID for **Step 2. Connect to Discord** on the right side of Settings. HushCord uses local RPC to control the Discord desktop app. Register your own application because Discord limits [local RPC access](https://docs.discord.com/developers/topics/rpc#restrictions) for unapproved apps to the owner and up to 50 testers.
+What you need for "Step 2. Connect to Discord" on the right side of the settings screen is your own app's Client ID. For an unreviewed app, [local RPC](https://docs.discord.com/developers/topics/rpc#restrictions) for controlling the Discord desktop app is restricted to the app owner and up to 50 testers. That's why each user creates a personal app.
 
-![Discord Developer Portal setup guide](docs/discord-portal-guide.png)
+![App Registration Procedure on the Discord Developer Portal](docs/discord-portal-guide.png)
 
-In Settings, click **Open Discord Developer Portal** and sign in to the [Discord Developer Portal](https://discord.com/developers/applications) with your Discord account. Follow steps ①–⑤ in the image.
+Click "Open Discord Developer Portal" in the settings screen, then log in to the [Discord Developer Portal](https://discord.com/developers/applications) using your Discord account. Follow steps ①–⑤ in the image.
 
-1. Click **New Application** (新しいアプリケーション) in the upper right. Enter a name such as `my-hushcord` and click **Create** (作成). Discord rejects names containing `Discord`.
-2. Select **OAuth2** in the left menu.
-3. Turn on **Public Client** (公開クライアント) and click **Save Changes** (変更を保存) at the bottom of the page.
-4. Under **Redirects** (リダイレクト), click **Add Redirect** (他を追加). In Settings, click **Copy https://127.0.0.1**. Paste `https://127.0.0.1` into the new field in the portal and click **Save Changes** (変更を保存).
-5. Under **Client Information** (クライアント情報) at the top of the **OAuth2** page, copy the **Client ID** (クライアントID). Paste it into **Client ID (Application ID)** in Settings. It's the same number as **Application ID** under **General Information** (一般情報).
+1. Click "New Application" in the top right, enter a name of your choice (such as `my-hushcord`), and click "Create". Including `Discord` in the name will result in an error during creation.
+2. Open "OAuth2" in the left menu.
+3. Turn on "Public Client" and click "Save Changes" at the bottom of the screen.
+4. Under "Redirects", click "Add Redirect". In the settings screen, click "Copy https://127.0.0.1", paste `https://127.0.0.1` into the portal input field, and click "Save Changes".
+5. Copy the "Client ID" from "Client Information" at the top of the "OAuth2" screen, and paste it into the "Client ID (Application ID)" field on the settings screen. This is the same number as the "Application ID" under "General Information".
 
-**Leave the Client Secret (クライアントシークレット) alone.** Never enter it in Settings or click **Reset Secret** (秘密をリセット).
+**Do not touch "Client Secret" or enter it on the settings screen.** Do not click "Reset Secret" either.
 
-### 3. Connect to Discord and check the mute indicator
+### 3. Connect to Discord and test muting
 
-1. Click **Save and connect** in Settings. The first time you connect, Discord desktop asks for permission to read and change your voice settings. Click **Authorize**.
-2. Look for **Ready** at the top of Settings. The app uses a saved refresh token to reconnect automatically, so you normally only need to authorize it once.
-3. Join an empty voice channel. Start dictating and check that Discord's mute indicator turns on. Stop dictating and check that it turns off. If the app reports that it couldn't confirm mute restoration, check your microphone in Discord.
+1. In the settings screen, click "Save and connect". The first time, the Discord desktop app will prompt you to allow HushCord to read and modify your voice settings. Click "Authorize".
+2. Connection is complete once "Ready" appears at the top of the settings screen. From now on, the saved refresh token will be used for automatic connection, so you typically won't need to authenticate every time.
+3. Start and stop dictation in a voice channel where no one else is present. Check Discord's microphone icon to confirm that it mutes and unmutes. If "Could not confirm mute restoration" appears, check the status in Discord as well.
 
-Closing Settings leaves the tray app running. Double-click the tray icon or right-click and choose **Settings...** to open it again. Changes wait for recording, mute restoration and authorization to finish. If settings can't load or detection fails to start, check the message at the top of the window. Saving replaces the configuration file.
+The app remains running even if you close the settings screen. To reopen it, double-click the system tray icon or right-click and select "Settings...".
 
-## Detection and mute controls
+HushCord defers applying settings while recording, unmuting, or waiting for authorization. If settings cannot be loaded or microphone detection cannot begin, please check the guidance at the top of the screen. The settings file will be overwritten when you click "Save and connect".
 
-You can monitor several dictation apps at once, including Windows voice typing, Soniox, Wispr Flow, AquaVoice, Claude, Codex and Antigravity. Repeat [Step 1](#1-choose-your-dictation-app) for each app you want to add to **Apps to monitor**.
+## Detection and Mute Settings
 
-The app uses WASAPI to monitor all active capture devices and detects microphone use by executable name. It can't distinguish dictation from other uses of the microphone within the same executable. For example, another Soniox feature or another browser tab can trigger a mute. If you monitor `svchost.exe`, another service can also trigger a mute when it uses the microphone.
+You can monitor multiple dictation apps at once, including Windows voice typing, Soniox, Wispr Flow, AquaVoice, Claude, Codex, and Antigravity. Add each app to "Apps to monitor" by following [Step 1](#1-choose-your-dictation-app).
 
-If an app is already using the microphone at startup, stop it once before testing. Apps that keep the microphone open between phrases may prevent detection of individual recordings.
+This app monitors all active recording devices via WASAPI and detects microphone usage for each executable filename. When the same executable is used, it cannot distinguish between dictation and other uses. For example, Discord may be muted even when the microphone is used in another Soniox feature or another browser tab. Registering `svchost.exe` allows the app to respond when another service uses the microphone.
 
-The default mode, **RPC direct control (recommended)**, requires no keybind. Click **Show advanced settings** in the lower left to change how HushCord controls mute or adjust the unmute delay.
+For apps that were already using the microphone at startup, please stop them before trying. If an app keeps the microphone open, HushCord cannot tell when dictation starts or stops.
 
-If Discord denies write access, select **Read RPC and send a key** (`rpc_read_keybind`). Choose an unused key from F1–F24 in HushCord (the default is F24) and assign the same key to **Toggle Mute** in Discord.
+Typically, "RPC direct control (recommended)" is used, so no keybinding configuration is necessary. Clicking "Show advanced settings" in the bottom-left corner of the settings screen allows you to change how HushCord mutes the microphone and the wait time before unmuting.
 
-Windows supports F13–F24 as extended function keys (virtual keys), even though most keyboards have no physical keys for them. We recommend F13–F24 because they're less likely to trigger shortcuts in other apps.
+If you cannot authorize write access to Discord, select "Read RPC and send a key" (`rpc_read_keybind`). Use HushCord to select an unused key from F1–F24, and register the same key for Discord's "Toggle Mute". The default is F24.
 
-If your keyboard only goes up to F12, you can choose an unused key from F1–F12. To use F13–F24 instead, send the key you chose with a macro key or a virtual key tool while Discord is recording the keybind.
+F13–F24 are Windows extended function keys (virtual keys) that do not have physical keys on standard keyboards. To avoid accidental inputs in other apps, we recommend using F13–F24, as they are less likely to overlap with shortcuts.
 
-## What to expect and how to troubleshoot
+If your keyboard only has keys up to F12, you can choose any of F1–F12 that you aren't using elsewhere. If you select a key from F13–F24, use a macro key or a tool that sends virtual keystrokes to enter it when setting up the keybind in Discord.
+
+## Common Issues and Solutions
 
 ### Others hear the first syllable
 
-In a live Discord call using WASAPI for detection and RPC for mute control, Discord muted the mic 46.3 ms after dictation started and unmuted it 115.8 ms after dictation stopped. The latter includes the default 100 ms unmute delay.
+We measured the delay when dictation was detected via WASAPI and the microphone was controlled via RPC in an actual Discord call. It took 46.3 ms from the time dictation began until the microphone was muted, and 115.8 ms from the time dictation stopped until the microphone was unmuted. The unmute delay includes the default wait time of 100 ms.
 
-Timing varies with your setup and the load on Discord. Mute manually before saying anything private.
+Delays vary depending on the environment and Discord's load. When discussing topics you don't want others to hear, please mute yourself manually first.
 
-Measured separately, WASAPI detection alone took 18.7 ms at the start of dictation and 20.6 ms at the end.
+WASAPI alone took 18.7 ms to detect the start of dictation and 20.6 ms to detect the end.
 
-### The status stays on "Waiting for Discord"
+### Still stuck on "Waiting for Discord"
 
-1. Check that the Discord desktop app is running. The app can't connect to Discord in a browser.
-2. If you save or reconnect several times in quick succession, Discord's rate limits can delay the connection by 10 seconds or more. Give the app time to reconnect automatically without saving again.
-3. If you're still waiting, check that `client_id` contains only the digits of your Client ID. Never paste the Client Secret. In the portal, open **OAuth2** and check that **Public Client** is on and `https://127.0.0.1` is saved under **Redirects**.
+1. Check if the Discord desktop app is running. You cannot connect to the browser version.
+2. If you repeatedly save or reconnect within a short period, Discord's limits may cause the connection to take 10 seconds or more. If you wait a moment without saving again, it will reconnect automatically.
+3. If there are no changes, verify that only the "Client ID" number is entered in the `client_id` field. Do not use the "Client Secret". Also, ensure that "Public Client" is enabled under "OAuth2" in the portal and that `https://127.0.0.1` is saved in "Redirects".
 
-### Mic detection never shows "Confirmed"
+### Microphone detection does not show "Confirmed"
 
-If the app was already using the microphone when detection started, stop dictation first. Start and stop dictation again while detection is running. The row changes to **Confirmed** once the detector sees both events.
+If you were using the microphone before starting detection, stop dictation first. Start and stop dictation again during detection. If both are detected, the status will change to "Confirmed".
 
-Apps such as NVIDIA Broadcast, OBS and continuous recorders may keep the microphone open. When they do, the row can stay **Active** or **Unconfirmed** because the detector can't tell when each recording starts or stops.
+If NVIDIA Broadcast, OBS, or apps that record continuously leave the microphone open, those apps will remain marked as "Active" or "Unconfirmed", and HushCord cannot detect when dictation starts or stops.
 
-### The status says "Recording (auto-mute unconfirmed)"
+### The status shows "Recording (auto-mute unconfirmed)"
 
-If you start dictating outside a call or while already muted by hand, the app shows this status and leaves Discord's mute state alone. It also leaves the microphone alone while **Deafen** is on. If you unmute manually during dictation, the app won't mute you again until the next recording.
+This message appears when you start dictation while not on a call or while already manually muted. Discord's mute status remains unchanged. HushCord will not automatically mute or unmute while your speakers are muted (Deafen). If you manually unmute while dictating, HushCord will not mute you again until your next dictation session.
 
-### Update startup after moving the folder
+### Automatic startup after moving the folder
 
-If you move the extracted folder after enabling startup, launch the app from its new location. Settings will show "Check to switch startup to this copy of HushCord." Check **Start with Windows** and click **Save and connect** to register the new location. Don't enable startup from a temporary folder such as Temp.
+If you move the destination folder after registering for auto-start, please launch the app from the new location. The settings screen will display "Check to switch startup to this copy of HushCord."
 
-## Storage and removal
+Check "Start with Windows" and click "Save and connect" to use the current location for startup. Do not register auto-start from the temporary folder (Temp).
 
-The app reads WASAPI capture session metadata without collecting audio samples.
+## Storage and Uninstallation
 
-If the app can't load a corrupted `config.toml`, clicking **Save and connect** backs up the original in the same folder under a name such as `config.toml.bak` before replacing it with the new settings.
+This app does not retrieve audio samples from WASAPI.
 
-1. If enabled, uncheck **Start with Windows** in Settings and click **Save and connect**.
-2. Choose **Exit** from the tray menu and delete the extracted folder.
-3. To remove settings, delete `%APPDATA%\hushcord\config.toml`. To remove `app.log` and authentication state, delete `%LOCALAPPDATA%\hushcord\`.
-4. To remove refresh tokens, open Windows Credentials in Windows Credential Manager and remove `hushcord:discord-rpc-refresh-token:v1:<client_id>` for each ID you used.
+When `config.toml` is corrupted and cannot be loaded, clicking "Save and connect" will back up the original file in the same folder—using a name such as `config.toml.bak`—and then replace it with the new settings.
 
-## For developers
+1. If Autostart is enabled, uncheck "Start with Windows" in the settings screen and click "Save and connect".
+2. Select "Exit" from the system tray menu and delete the extracted folder.
+3. To remove the configuration as well, delete `%APPDATA%\hushcord\config.toml`. The diagnostic `app.log` and authentication status are located in `%LOCALAPPDATA%\hushcord\`. If unnecessary, delete this folder as well.
+4. To remove the refresh token, delete `hushcord:discord-rpc-refresh-token:v1:<client_id>` under "Windows Credentials" in Windows Credential Manager for each ID you used.
 
-### Build and run diagnostics
+## For Developers
 
-Install Rust with the MSVC toolchain and the Visual Studio C++ build tools. Open PowerShell in the repository root. Run `.\scripts\package.ps1` to create the release ZIP and checksum.
+### Build from source and test
+
+Prepare the Rust MSVC toolchain and the Visual Studio C++ Build Tools, then open PowerShell in the repository root. You can create the distribution ZIP and checksums with `.\scripts\package.ps1`.
 
 ```powershell
 cargo build --release -j 2 --locked
 ```
 
-Open `target\release\hushcord.exe` to start the app normally. To check microphone detection on its own, run these commands in the same PowerShell window.
+For a normal startup, open `target\release\hushcord.exe`. To check for microphone detection only, run the following command in the same PowerShell window:
 
 ```powershell
 $exe = ".\target\release\hushcord.exe"
 Start-Process $exe -ArgumentList '--probe-wasapi' -NoNewWindow -Wait
 ```
 
-Start and stop dictation. Look for an executable that switches from `Active` to `Inactive` or `Expired`. Shared sessions marked `(multi-process)` are excluded. For one JSON object per notification, use `-ArgumentList '--probe-wasapi','--json'`. The probe runs alongside the tray app without reading your configuration or credentials. Press Ctrl+C to stop.
+Try dictation and observe the process as it changes from `Active` to `Inactive` or `Expired`. Shared sessions displaying `(multi-process)` are excluded. Use `-ArgumentList '--probe-wasapi','--json'` to display one line of JSON per notification. This probe can run while the tray app is running and does not read settings or credentials. Press Ctrl+C to exit.
 
-To test RPC, exit the tray app and run `Start-Process $exe -ArgumentList '--probe-rpc' -NoNewWindow -Wait`. Use `mute` and `release` in an empty call, then `quit`.
+To probe communication with Discord, close the resident instance and run `Start-Process $exe -ArgumentList '--probe-rpc' -NoNewWindow -Wait`. Try `mute` and `release` in a call with no one else present, then exit using `quit`.
 
-For a local installation, exit the tray app and run `.\scripts\install-local.ps1`. It verifies the staged copy's hash and runs `--check-integrity` to check for Medium integrity or higher before replacing the executable in `%LOCALAPPDATA%\Programs\hushcord\`.
+To install the built app locally, first select "Exit" from the tray and run `.\scripts\install-local.ps1`. The script verifies the hashes before and after copying and passes `--check-integrity` to the temporary executable to check if the integrity level is Medium or higher. Once both checks pass, it replaces the executable in `%LOCALAPPDATA%\Programs\hushcord\`.
 
-### Edit config.toml manually
+### Manual editing of config.toml
 
-Choose **Open configuration file** from the tray menu, edit the file, save it and choose **Reload settings**. Put your numeric Application ID between the quotes in `client_id`. An empty ID disables the connection.
+Edit the file via "Open configuration file" in the tray, then select "Reload settings" after saving. Enter the numeric Application ID in `client_id` enclosed in quotes. It will not connect while the field is empty.
 
 ```toml
 mode = "rpc"
@@ -152,6 +158,6 @@ client_id = ""
 toggle_mute = "F24"
 ```
 
-Set `watch_processes` to 1–64 executable names. ASCII case and the `.exe` suffix are optional. Internal ASCII spaces are allowed as in `Wispr Flow.exe`. Leading or trailing spaces, other whitespace, control characters, paths and Discord executables are invalid. When several sessions are active, the release delay starts after the last one stops. Set `unmute_delay_ms` to 0–5000 milliseconds.
+Specify 1–64 executable filenames for `watch_processes`. Case is ignored, and `.exe` can be omitted. ASCII spaces can be used within the name, such as `Wispr Flow.exe`, but leading or trailing spaces, other whitespace, control characters, paths, or the Discord executable name cannot be specified. If multiple targets use the microphone, HushCord waits until all of them stop using it, then unmutes after `unmute_delay_ms` (0–5000 milliseconds).
 
-Both modes use `rpc` and `rpc.voice.read`. The default `rpc` mode also requests `rpc.voice.write`. For `mode = "rpc_read_keybind"`, set `toggle_mute` to F1–F24 (default F24).
+Both modes require Discord's `rpc` and `rpc.voice.read`. With `mode = "rpc"`, `rpc.voice.write` is also used. With `mode = "rpc_read_keybind"`, set `toggle_mute` to a key from F1–F24. The default is F24.
