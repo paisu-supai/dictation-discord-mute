@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
-$source = Join-Path $PSScriptRoot '..\target\release\dictation-discord-mute.exe'
-$directory = Join-Path $env:LOCALAPPDATA 'Programs\dictation-discord-mute'
-$destination = Join-Path $directory 'dictation-discord-mute.exe'
+$source = Join-Path $PSScriptRoot '..\target\release\hushcord.exe'
+$directory = Join-Path $env:LOCALAPPDATA 'Programs\hushcord'
+$destination = Join-Path $directory 'hushcord.exe'
 if (!(Test-Path -LiteralPath $source -PathType Leaf)) { throw 'Build the release binary first.' }
 New-Item -ItemType Directory -Path $directory -Force | Out-Null
 $staged = Join-Path $directory ("stage-{0}.exe" -f [guid]::NewGuid())

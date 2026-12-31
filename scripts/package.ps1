@@ -12,7 +12,7 @@ function Test-PrivateBytes([byte[]]$bytes) {
     # Latin-1 maps every byte to one character, including unaligned UTF-16 data.
     $raw = [Text.Encoding]::GetEncoding(28591)
     $image = $raw.GetString($bytes)
-    $publicRepo = 'https://github.com/paisu-supai/dictation-discord-mute'
+    $publicRepo = 'https://github.com/paisu-supai/hushcord'
     $terms = @($env:USERNAME, $env:USERPROFILE, $root, '.pdb', ('audio','context','system' -join '-'))
     foreach ($encoding in @([Text.Encoding]::UTF8, [Text.Encoding]::Unicode)) {
         for ($rule = 0; $rule -lt $terms.Count; $rule++) {
@@ -101,7 +101,8 @@ $env:CARGO_TARGET_DIR = Join-Path $root 'target'
 cargo build --release -j 2 --locked
 Assert-ExitCode cargo
 
-$name = 'dictation-discord-mute'
+$name = 'hushcord'
+$zipName = 'hushcord-windows-x64.zip'
 $exe = Join-Path $root "target\release\$name.exe"
 $bytes = [IO.File]::ReadAllBytes($exe)
 Test-PrivateBytes $bytes
@@ -112,13 +113,13 @@ Write-Host "Imports: $($imports -join ', ')"
 $dist = Join-Path $root 'dist'
 [void][IO.Directory]::CreateDirectory($dist)
 $stage = Join-Path $dist ([guid]::NewGuid().ToString('N'))
+$temp = "$stage.zip"
+$zip = "$dist\$zipName"
 [void][IO.Directory]::CreateDirectory($stage)
 $allow = @("$name.exe",'LICENSE','README.md','README.en.md')
 try {
     [IO.File]::WriteAllBytes("$stage\$name.exe",$bytes)
     foreach ($item in $allow[1..3]) { Copy-Item -LiteralPath "$root\$item" -Destination $stage }
-    $zip = "$dist\$name.zip"
-    $temp = "$stage.zip"
     [IO.Compression.ZipFile]::CreateFromDirectory($stage,$temp)
     $archive = [IO.Compression.ZipFile]::OpenRead($temp)
     try {
@@ -128,9 +129,12 @@ try {
     } finally { $archive.Dispose() }
     Move-Item -LiteralPath $temp -Destination $zip -Force
     $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash
-    Set-Content -LiteralPath "$dist\SHA256SUMS.txt" -Value "$hash  $name.zip" -Encoding ASCII
+    Set-Content -LiteralPath "$dist\SHA256SUMS.txt" -Value "$hash  $zipName" -Encoding ASCII
     Write-Host "$((Get-Item $zip).Length) bytes | SHA-256 $hash"
 } finally {
+    if ((Test-Path -LiteralPath $temp -PathType Leaf) -and (Split-Path -Parent $temp) -eq $dist) {
+        Remove-Item -LiteralPath $temp -Force
+    }
     if ((Resolve-Path -LiteralPath $stage).Path -eq $stage -and (Split-Path -Parent $stage) -eq $dist) {
         Remove-Item -LiteralPath $stage -Recurse -Force
     }

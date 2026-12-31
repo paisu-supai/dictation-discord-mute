@@ -1,16 +1,20 @@
-# Dictation Discord Mute
+# HushCord
 
-[日本語](README.md) · [MIT license](LICENSE) · [View with images on GitHub](https://github.com/paisu-supai/dictation-discord-mute/blob/main/README.en.md)
+[日本語](README.md) · [MIT license](LICENSE) · [View with images on GitHub](https://github.com/paisu-supai/hushcord/blob/main/README.en.md)
 
 On Windows 10 and 11, this tray app mutes your microphone in a Discord desktop call when you start dictating. It only unmutes if it can confirm that it muted you in the same call. An existing manual mute stays in place. If you unmute by hand during dictation, the app waits for the next recording before muting again.
+
+HushCord is an independent open-source tool and is not affiliated with Discord Inc.
 
 **Others may hear the first part of your sentence.** Mute manually before saying anything private.
 
 ## Get started in three steps
 
-1. Download the [Windows x64 ZIP](https://github.com/paisu-supai/dictation-discord-mute/releases/latest/download/dictation-discord-mute.zip) and [verify the source and hash](#windows-smartscreen-and-how-to-verify-the-zip).
-2. Right-click the ZIP, choose **Extract All** and pick a folder you plan to keep. Start the Discord desktop app, then open `dictation-discord-mute.exe` in the extracted folder.
-3. Settings opens automatically on first launch. Choose your dictation app in [Step 1](#1-choose-your-dictation-app) on the left, enter your Client ID in [Step 2](#2-register-a-personal-discord-application) on the right and click **Save and connect**.
+If you're [upgrading from an earlier version](#upgrading-from-an-earlier-version), read the migration instructions before starting HushCord.
+
+1. Download the [Windows x64 ZIP](https://github.com/paisu-supai/hushcord/releases/latest/download/hushcord-windows-x64.zip) and [verify the source and hash](#windows-smartscreen-and-how-to-verify-the-zip).
+2. Right-click the ZIP, choose **Extract All** and pick a folder you plan to keep. Start the Discord desktop app, then open `hushcord.exe` in the extracted folder.
+3. For a new installation, Settings opens automatically. Choose your dictation app in [Step 1](#1-choose-your-dictation-app) on the left, enter your Client ID in [Step 2](#2-register-a-personal-discord-application) on the right and click **Save and connect**.
 
 ![Initial setup window](docs/setup-overview.png)
 
@@ -18,18 +22,30 @@ On Windows 10 and 11, this tray app mutes your microphone in a Discord desktop c
 
 The executable is unsigned, so Windows Defender SmartScreen may show "Windows protected your PC" on first launch. Check the ZIP before running the app, even if you don't see a warning.
 
-1. On the [GitHub release page](https://github.com/paisu-supai/dictation-discord-mute/releases/latest), check that the repository is `paisu-supai/dictation-discord-mute`. Under **Assets**, download [SHA256SUMS.txt](https://github.com/paisu-supai/dictation-discord-mute/releases/latest/download/SHA256SUMS.txt) from the same release as the ZIP.
+1. On the [GitHub release page](https://github.com/paisu-supai/hushcord/releases/latest), check that the repository is `paisu-supai/hushcord`. Under **Assets**, download [SHA256SUMS.txt](https://github.com/paisu-supai/hushcord/releases/latest/download/SHA256SUMS.txt) from the same release as the ZIP.
 2. In File Explorer, open the folder where you saved the ZIP. Type `powershell` in the address bar and press Enter. Run this command in PowerShell.
 
    ```powershell
-   Get-FileHash .\dictation-discord-mute.zip -Algorithm SHA256 | Format-List Hash
+   Get-FileHash .\hushcord-windows-x64.zip -Algorithm SHA256 | Format-List Hash
    ```
 
-3. Open `SHA256SUMS.txt` in Notepad. Compare the entire `Hash` value from PowerShell with the string to the left of `dictation-discord-mute.zip`. **If you can't verify the source or confirm that the hashes match, do not run the app.**
+3. Open `SHA256SUMS.txt` in Notepad. Compare the entire `Hash` value from PowerShell with the string to the left of `hushcord-windows-x64.zip`. **If you can't verify the source or confirm that the hashes match, do not run the app.**
 
 Don't run the app inside the ZIP or from Temp. If SmartScreen displays a warning, choose **More info** followed by **Run anyway** only if you've verified the source and the hashes match. Keep Windows security protections enabled.
 
 On Windows 11, Smart App Control may block the unsigned executable when set to **On**. If it does, you'll need to [build from source](#build-and-run-diagnostics). Your Windows settings may also prevent a local build from running.
+
+## Upgrading from an earlier version
+
+If you're upgrading from `dictation-discord-mute` v0.1 or v0.2, exit the old app before starting HushCord. You don't need to edit the configuration by hand.
+
+On first launch, if `%APPDATA%\hushcord\config.toml` doesn't exist, HushCord automatically copies `%APPDATA%\dictation-discord-mute\config.toml` and the authentication state (`auth-state.json`) for each Client ID. It leaves the original files intact and skips any authentication files already in the new location.
+
+If you used `detector = "soniox_log"`, HushCord automatically monitors `soniox.exe` when it loads your settings. It ignores the old log settings and writes the new format to HushCord's configuration file when you save in Settings.
+
+If Windows Credential Manager has no HushCord refresh token for your Client ID, HushCord reads `dictation-discord-mute:discord-rpc-refresh-token:v1:<client_id>` without changing it. The next time HushCord saves or refreshes the token, it writes to `hushcord:discord-rpc-refresh-token:v1:<client_id>`.
+
+If the old app started with Windows, check **Start with Windows** in HushCord's Settings and click **Save and connect**. HushCord registers `HushCord` first, then removes the old `DictationDiscordMute` entry so Windows won't start both apps.
 
 ## First-time setup and testing
 
@@ -41,12 +57,12 @@ On Windows 11, Smart App Control may block the unsigned executable when set to *
 
 ### 2. Register a personal Discord application
 
-You'll need a Client ID for **Step 2. Connect to Discord** on the right side of Settings. Dictation Discord Mute uses local RPC to control the Discord desktop app. Register your own application because Discord limits [local RPC access](https://docs.discord.com/developers/topics/rpc#restrictions) for unapproved apps to the owner and up to 50 testers.
+You'll need a Client ID for **Step 2. Connect to Discord** on the right side of Settings. HushCord uses local RPC to control the Discord desktop app. Register your own application because Discord limits [local RPC access](https://docs.discord.com/developers/topics/rpc#restrictions) for unapproved apps to the owner and up to 50 testers.
 
 ![Discord Developer Portal setup guide](docs/discord-portal-guide.png)
 
 1. In Settings, click **Open Discord Developer Portal** and sign in to the [portal](https://discord.com/developers/applications) with your Discord account.
-2. Click **New Application** (新しいアプリケーション) in the upper right. Enter a name such as `dictation-auto-mute` and click **Create** (作成). Discord rejects names containing `Discord`.
+2. Click **New Application** (新しいアプリケーション) in the upper right. Enter a name such as `my-hushcord` and click **Create** (作成). Discord rejects names containing `Discord`.
 3. Select **OAuth2** in the left menu. Turn on **Public Client** (公開クライアント) and click **Save Changes** (変更を保存).
 4. Under **Redirects** (リダイレクト), click **Add Redirect** (他を追加). In Settings, click **Copy https://127.0.0.1**. Paste `https://127.0.0.1` into the new field in the portal and click **Save Changes** (変更を保存).
 5. Under **Client Information** (クライアント情報) at the top of the **OAuth2** page, copy the **Client ID** (クライアントID). Paste it into **Client ID (Application ID)** in Settings. It's the same number as **Application ID** under **General Information** (一般情報).
@@ -101,7 +117,7 @@ If you start dictating outside a call or while already muted by hand, the app sh
 
 ### Update startup after moving the folder
 
-If you move the extracted folder after enabling startup, launch the app from its new location. Settings will show "Check to replace the other startup path with this copy." Check **Start with Windows** and click **Save and connect** to register the new location. Don't enable startup from a temporary folder such as Temp.
+If you move the extracted folder after enabling startup, launch the app from its new location. Settings will show "Check to switch startup to this copy of HushCord." Check **Start with Windows** and click **Save and connect** to register the new location. Don't enable startup from a temporary folder such as Temp.
 
 ## Storage and removal
 
@@ -111,8 +127,8 @@ If the app can't load a corrupted `config.toml`, clicking **Save and connect** b
 
 1. If enabled, uncheck **Start with Windows** in Settings and click **Save and connect**.
 2. Choose **Exit** from the tray menu and delete the extracted folder.
-3. To remove settings, delete `%APPDATA%\dictation-discord-mute\config.toml`. To remove `app.log` and authentication state, delete `%LOCALAPPDATA%\dictation-discord-mute\`.
-4. To remove refresh tokens, open Windows Credentials in Windows Credential Manager and remove `dictation-discord-mute:discord-rpc-refresh-token:v1:<client_id>` for each ID you used.
+3. To remove settings, delete `%APPDATA%\hushcord\config.toml`. To remove `app.log` and authentication state, delete `%LOCALAPPDATA%\hushcord\`.
+4. To remove refresh tokens, open Windows Credentials in Windows Credential Manager and remove `hushcord:discord-rpc-refresh-token:v1:<client_id>` for each ID you used. If you no longer need the old credentials, you can also remove `dictation-discord-mute:discord-rpc-refresh-token:v1:<client_id>`.
 
 ## For developers
 
@@ -124,10 +140,10 @@ Install Rust with the MSVC toolchain and the Visual Studio C++ build tools. Open
 cargo build --release -j 2 --locked
 ```
 
-Open `target\release\dictation-discord-mute.exe` to start the app normally. To check microphone detection on its own, run these commands in the same PowerShell window.
+Open `target\release\hushcord.exe` to start the app normally. To check microphone detection on its own, run these commands in the same PowerShell window.
 
 ```powershell
-$exe = ".\target\release\dictation-discord-mute.exe"
+$exe = ".\target\release\hushcord.exe"
 Start-Process $exe -ArgumentList '--probe-wasapi' -NoNewWindow -Wait
 ```
 
@@ -135,7 +151,7 @@ Start and stop dictation. Look for an executable that switches from `Active` to 
 
 To test RPC, exit the tray app and run `Start-Process $exe -ArgumentList '--probe-rpc' -NoNewWindow -Wait`. Use `mute` and `release` in an empty call, then `quit`.
 
-For a local installation, exit the tray app and run `.\scripts\install-local.ps1`. It verifies the staged copy's hash and runs `--check-integrity` to check for Medium integrity or higher before replacing the executable in `%LOCALAPPDATA%\Programs\dictation-discord-mute\`.
+For a local installation, exit the tray app and run `.\scripts\install-local.ps1`. It verifies the staged copy's hash and runs `--check-integrity` to check for Medium integrity or higher before replacing the executable in `%LOCALAPPDATA%\Programs\hushcord\`.
 
 ### Edit config.toml manually
 
@@ -156,7 +172,5 @@ toggle_mute = "F24"
 ```
 
 Set `watch_processes` to 1–64 executable names. ASCII case and the `.exe` suffix are optional. Internal ASCII spaces are allowed as in `Wispr Flow.exe`. Leading or trailing spaces, other whitespace, control characters, paths and Discord executables are invalid. When several sessions are active, the release delay starts after the last one stops. Set `unmute_delay_ms` to 0–5000 milliseconds.
-
-If you're upgrading from v0.1 or v0.2, you don't need to edit `config.toml` by hand. If you selected Soniox as the detection method, the app automatically monitors `soniox.exe` when it loads your configuration. It ignores the old log settings and rewrites the file in the new format when you save in Settings.
 
 Both modes use `rpc` and `rpc.voice.read`. The default `rpc` mode also requests `rpc.voice.write`. For `mode = "rpc_read_keybind"`, set `toggle_mute` to F1–F24 (default F24).
