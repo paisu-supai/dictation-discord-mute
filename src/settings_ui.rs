@@ -589,10 +589,7 @@ impl Ui {
         self.send(STARTUP, BM_SETCHECK, self.startup.get() as usize, 0);
         let mut notes = vec![];
         if matches!(startup, AutostartStatus::EnabledOther(_)) {
-            notes.push(tr(
-                "チェックすると登録先を現在の場所に変更します。",
-                "Check to replace the other startup path with this copy.",
-            ));
+            notes.push(system_lang().text(Text::ReplaceStartup));
         }
         if autostart::running_from_temp() {
             notes.push(tr(
@@ -1321,10 +1318,10 @@ mod tests {
                             } else {
                                 DT_WORDBREAK
                             };
-                            let text = if id == BAR {
-                                lang.text(Text::SetupBanner)
-                            } else {
-                                text
+                            let text = match id {
+                                BAR => lang.text(Text::SetupBanner),
+                                STARTUP_NOTE => lang.text(Text::ReplaceStartup),
+                                _ => text,
                             };
                             if text.is_empty() {
                                 continue;

@@ -15,7 +15,8 @@ use windows_sys::{
     core::w,
 };
 const RUN: *const u16 = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-const NAME: *const u16 = w!("DictationDiscordMute");
+const NAME: *const u16 = w!("HushCord");
+const LEGACY_NAME: *const u16 = w!("DictationDiscordMute");
 const QUOTE: u16 = b'"' as u16;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,15 +66,30 @@ fn same_path(a: &Path, b: &Path) -> bool {
     }
 }
 
-fn classify(value: &[u16], current: &Path) -> AutostartStatus {
+fn stored_path(value: &[u16]) -> PathBuf {
+    let value = value.strip_suffix(&[0]).unwrap_or(value);
     let path = match value {
         [QUOTE, inner @ .., QUOTE] => inner,
         other => other,
     };
-    let stored = PathBuf::from(OsString::from_wide(path));
+    PathBuf::from(OsString::from_wide(path))
+}
+
+fn classify_entries(
+    current_val: Option<&[u16]>,
+    legacy_val: Option<&[u16]>,
+    current: &Path,
+) -> AutostartStatus {
+    if let Some(legacy) = legacy_val {
+        return AutostartStatus::EnabledOther(stored_path(legacy));
+    }
+    let Some(value) = current_val else {
+        return AutostartStatus::Disabled;
+    };
+    let stored = stored_path(value);
     if same_path(&stored, current)
-        || short_drive_path(current, Path::is_file).is_some_and(|p| same_path(&stored, &p))
-        || short_drive_path(&stored, |p| same_path(p, current) && current.is_file()).is_some()
+        || short_drive_path(current, |_| true).is_some_and(|p| same_path(&stored, &p))
+        || short_drive_path(&stored, |_| true).is_some_and(|p| same_path(&p, current))
     {
         AutostartStatus::EnabledCurrent
     } else {
@@ -81,14 +97,29 @@ fn classify(value: &[u16], current: &Path) -> AutostartStatus {
     }
 }
 
-pub fn status() -> AutostartStatus {
+#[derive(Debug, PartialEq, Eq)]
+enum Entry {
+    Current,
+    Legacy,
+}
+
+impl Entry {
+    fn name(&self) -> *const u16 {
+        match self {
+            Self::Current => NAME,
+            Self::Legacy => LEGACY_NAME,
+        }
+    }
+}
+
+fn read_entry(entry: Entry) -> Option<Vec<u16>> {
     let mut buf = vec![0u16; 32768];
     let mut size = (buf.len() * 2) as u32;
     let result = unsafe {
         RegGetValueW(
             HKEY_CURRENT_USER,
             RUN,
-            NAME,
+            entry.name(),
             RRF_RT_REG_SZ,
             null_mut(),
             buf.as_mut_ptr().cast(),
@@ -96,38 +127,63 @@ pub fn status() -> AutostartStatus {
         )
     };
     if result != ERROR_SUCCESS {
-        return AutostartStatus::Disabled;
+        return None;
     }
     buf.truncate(size as usize / 2);
-    let current = env::current_exe().unwrap_or_default();
-    classify(buf.strip_suffix(&[0]).unwrap_or(&buf), &current)
+    Some(buf)
+}
+
+pub fn status() -> AutostartStatus {
+    classify_entries(
+        read_entry(Entry::Current).as_deref(),
+        read_entry(Entry::Legacy).as_deref(),
+        &env::current_exe().unwrap_or_default(),
+    )
 }
 
 pub fn enabled() -> bool {
     matches!(status(), AutostartStatus::EnabledCurrent)
 }
 
-pub fn set_enabled(on: bool) -> io::Result<()> {
-    let result = if on {
-        let value = command(&env::current_exe()?, Path::is_file)?;
-        unsafe {
-            RegSetKeyValueW(
-                HKEY_CURRENT_USER,
-                RUN,
-                NAME,
-                REG_SZ,
-                value.as_ptr().cast(),
-                (value.len() * 2) as u32,
-            )
-        }
-    } else {
-        unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, NAME) }
+fn write_current() -> io::Result<()> {
+    let value = command(&env::current_exe()?, Path::is_file)?;
+    let result = unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            RUN,
+            NAME,
+            REG_SZ,
+            value.as_ptr().cast(),
+            (value.len() * 2) as u32,
+        )
     };
     match result {
         ERROR_SUCCESS => Ok(()),
-        ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND if !on => Ok(()),
         e => Err(io::Error::from_raw_os_error(e as i32)),
     }
+}
+
+fn apply_enabled(
+    on: bool,
+    write: impl FnOnce() -> io::Result<()>,
+    mut delete: impl FnMut(Entry) -> WIN32_ERROR,
+) -> io::Result<()> {
+    let mut remove = |name| match delete(name) {
+        ERROR_SUCCESS | ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND => Ok(()),
+        e => Err(io::Error::from_raw_os_error(e as i32)),
+    };
+    if on {
+        write()?;
+    } else {
+        remove(Entry::Current)?;
+    }
+    remove(Entry::Legacy)
+}
+
+pub fn set_enabled(on: bool) -> io::Result<()> {
+    apply_enabled(on, write_current, |entry| unsafe {
+        RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, entry.name())
+    })
 }
 
 pub fn toggle() -> bool {
@@ -195,13 +251,13 @@ mod tests {
         let app = Path::new(r"C:\My App\app.exe");
         for value in [r#""c:\my app\APP.exe""#, r"C:\My App\app.exe"] {
             assert_eq!(
-                classify(&units(Path::new(value)), app),
+                classify_entries(Some(&units(Path::new(value))), None, app),
                 AutostartStatus::EnabledCurrent
             );
         }
         let old = Path::new(r"D:\old.exe");
         assert_eq!(
-            classify(&units(old), app),
+            classify_entries(Some(&units(old)), None, app),
             AutostartStatus::EnabledOther(old.into())
         );
     }
@@ -211,5 +267,74 @@ mod tests {
         let dir = Path::new(r"C:\Temp");
         assert!(under(Path::new(r"\\?\c:\TEMP\app.exe"), dir));
         assert!(!under(Path::new(r"C:\Temp2\app.exe"), dir));
+    }
+
+    #[test]
+    fn legacy_registration_always_requires_switching() {
+        let app = Path::new(r"C:\HushCord.exe");
+        let current = command(app, |_| true).unwrap();
+        let old = Path::new(r"D:\old.exe");
+        let legacy = command(old, |_| true).unwrap();
+        assert_eq!(classify_entries(None, None, app), AutostartStatus::Disabled);
+        assert_eq!(
+            classify_entries(Some(&current), None, app),
+            AutostartStatus::EnabledCurrent
+        );
+        for value in [None, Some(current.as_slice())] {
+            assert_eq!(
+                classify_entries(value, Some(&legacy), app),
+                AutostartStatus::EnabledOther(old.into())
+            );
+        }
+        assert_eq!(
+            classify_entries(None, Some(&current), app),
+            AutostartStatus::EnabledOther(app.into())
+        );
+    }
+
+    #[test]
+    fn enable_writes_before_removing_legacy() {
+        let written = std::cell::Cell::new(false);
+        let mut removed = Vec::new();
+        apply_enabled(
+            true,
+            || {
+                written.set(true);
+                Ok(())
+            },
+            |name| {
+                assert!(written.get());
+                removed.push(name);
+                ERROR_SUCCESS
+            },
+        )
+        .unwrap();
+        assert_eq!(removed, [Entry::Legacy]);
+        assert!(
+            apply_enabled(
+                true,
+                || Err(io::ErrorKind::PermissionDenied.into()),
+                |_| panic!()
+            )
+            .is_err()
+        );
+        assert!(apply_enabled(true, || Ok(()), |_| ERROR_ACCESS_DENIED).is_err());
+    }
+
+    #[test]
+    fn disable_removes_both_even_when_entries_are_missing() {
+        for result in [ERROR_SUCCESS, ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND] {
+            let mut removed = Vec::new();
+            apply_enabled(
+                false,
+                || panic!(),
+                |name| {
+                    removed.push(name);
+                    result
+                },
+            )
+            .unwrap();
+            assert_eq!(removed, [Entry::Current, Entry::Legacy]);
+        }
     }
 }

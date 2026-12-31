@@ -122,7 +122,7 @@ translations! {
     RecoveryBackup => "設定を読み込めません。保存すると元の設定をバックアップしてから置き換えます。", "Cannot load settings. Saving backs up the original file before replacing it.";
     SaveFailed => "設定を保存できませんでした。", "Could not save settings.";
     ProbeFailed => "マイクの使用状況を取得できませんでした。", "Could not detect microphone activity.";
-    ReplaceStartup => "別の場所のアプリが自動起動に登録されています。登録を変更しますか？", "A different copy is registered at startup. Replace it?";
+    ReplaceStartup => "チェックすると自動起動の登録先を現在の HushCord へ切り替えます。", "Check to switch startup to this copy of HushCord.";
     TempWarning => "一時フォルダーから実行中です。自動起動を設定する前にアプリを移動してください。", "Move the app out of the temporary folder before enabling startup.";
     AlreadyRunning => "起動済み、または単一起動を確認できません。", "The app is already running or could not verify single-instance startup.";
     Integrity => "Medium 以上の整合性レベルが必要です。", "Medium or higher integrity is required.";
