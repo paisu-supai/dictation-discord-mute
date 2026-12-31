@@ -75,9 +75,13 @@ The app uses WASAPI to monitor all active capture devices and detects microphone
 
 If an app is already using the microphone at startup, stop it once before testing. Apps that keep the microphone open between phrases may prevent detection of individual recordings.
 
-Click **Show advanced settings** in the lower left to change the keybind (`rpc_read_keybind`) and the unmute delay.
+The default mode, **RPC direct control (recommended)**, requires no keybind. Click **Show advanced settings** in the lower left to change how HushCord controls mute or adjust the unmute delay.
 
-**RPC direct control** is recommended. If Discord denies write access, select **Read RPC and send a key**. Assign the same key to Toggle Mute in Discord. Other apps may receive the keystroke, so choose an unused key from F13–F24.
+If Discord denies write access, select **Read RPC and send a key** (`rpc_read_keybind`). Choose an unused key from F1–F24 in HushCord (the default is F24) and assign the same key to **Toggle Mute** in Discord.
+
+Windows supports F13–F24 as extended function keys (virtual keys), even though most keyboards have no physical keys for them. We recommend F13–F24 because they're less likely to trigger shortcuts in other apps.
+
+If your keyboard only goes up to F12, you can choose an unused key from F1–F12. To use F13–F24 instead, send the key you chose with a macro key or a virtual key tool while Discord is recording the keybind.
 
 ## What to expect and how to troubleshoot
 
