@@ -6,7 +6,7 @@ mod settings_ui;
 mod tray;
 use detector::Detector;
 use hushcord::{
-    config::Config,
+    config::{Config, config_path, migrate_legacy_storage},
     discord_rpc::Rpc,
     i18n::{Text, system_lang},
     keybind,
@@ -77,6 +77,10 @@ fn main() {
             return;
         }
         if run(probe).is_err() {
+            if probe {
+                eprintln!("{}", lang.text(Text::StartupFailed));
+                std::process::exit(1);
+            }
             tray::message(lang.text(Text::StartupFailed))
         }
     }
@@ -86,14 +90,14 @@ fn open(path: &Path) {
 }
 fn run(probe: bool) -> std::io::Result<()> {
     let local = PathBuf::from(env::var_os("LOCALAPPDATA").ok_or(std::io::ErrorKind::NotFound)?);
-    let root = local.join("dictation-discord-mute");
+    let root = local.join("hushcord");
     fs::create_dir_all(&root)?;
-    let path = PathBuf::from(env::var_os("APPDATA").ok_or(std::io::ErrorKind::NotFound)?)
-        .join(r"dictation-discord-mute\config.toml");
+    let roaming = PathBuf::from(env::var_os("APPDATA").ok_or(std::io::ErrorKind::NotFound)?);
+    let path = config_path(&roaming);
     let log_path = root.join("app.log");
     let mut log = Log::new(log_path.clone());
     log.write(Status::Starting);
-    let (mut cfg, mut detector, mut recovery) = startup(&path, probe, Detector::new)?;
+    let (mut cfg, mut detector, mut recovery) = startup(&roaming, &local, probe, Detector::new)?;
     if probe && cfg.discord_rpc.client_id.is_empty() {
         println!("Configure discord_rpc.client_id first.");
         return Ok(());
@@ -285,7 +289,7 @@ fn run(probe: bool) -> std::io::Result<()> {
                 if reason == Reason::Applying {
                     reload_pending = None;
                     let mut message = system_lang().text(Text::InvalidConfig);
-                    if let Ok(next) = Config::load(&path) {
+                    if let Ok(next) = Config::load_existing(&path) {
                         match apply_config(&mut cfg, &mut detector, &mut recovery, next) {
                             Ok(()) => {
                                 tray::publish(ApplyState::Applied { generation }, recovery);
@@ -335,11 +339,22 @@ fn probe_report((voice, ownership, status): (&DiscordVoiceState, &MuteOwnership,
 }
 
 fn startup(
-    path: &Path,
+    roaming: &Path,
+    local: &Path,
     probe: bool,
     create: impl FnOnce(&Config, bool) -> std::io::Result<Detector>,
 ) -> std::io::Result<(Config, Detector, Option<Text>)> {
-    let cfg = match Config::load(path) {
+    if let Err(error) = migrate_legacy_storage(roaming, local) {
+        if probe {
+            return Err(error);
+        }
+        return Ok((
+            Config::default(),
+            Detector::inactive(false),
+            Some(Text::StartupFailed),
+        ));
+    }
+    let cfg = match Config::load(&config_path(roaming)) {
         Ok(cfg) => cfg,
         Err(_) if !probe => {
             return Ok((
@@ -476,17 +491,43 @@ mod tests {
     fn recovery_preserves_corrupt_and_unstartable_settings() {
         let dir = tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
         let root = dir.path();
-        let path = root.join("config.toml");
+        let path = config_path(root);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, "broken = [").unwrap();
-        let (_, _, reason) = startup(&path, false, |_, _| panic!()).unwrap();
+        let (_, _, reason) = startup(root, root, false, |_, _| panic!()).unwrap();
         assert_eq!(reason, Some(Text::InvalidConfig));
         assert_eq!(fs::read_to_string(&path).unwrap(), "broken = [");
-        assert!(startup(&path, true, |_, _| panic!()).is_err());
+        assert!(startup(root, root, true, |_, _| panic!()).is_err());
         Config::default().save(&path).unwrap();
         let original = fs::read(&path).unwrap();
-        let (_, _, reason) =
-            startup(&path, false, |_, _| Err(std::io::Error::other("device"))).unwrap();
+        let (_, _, reason) = startup(root, root, false, |_, _| {
+            Err(std::io::Error::other("device"))
+        })
+        .unwrap();
         assert_eq!(reason, Some(Text::StartupFailed));
         assert_eq!(fs::read(&path).unwrap(), original);
+    }
+
+    #[test]
+    fn failed_migration_leaves_config_absent_for_retry() {
+        let dir = tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
+        let root = dir.path();
+        let legacy = root.join("dictation-discord-mute");
+        fs::create_dir_all(legacy.join("42")).unwrap();
+        fs::write(legacy.join("config.toml"), "broken = [").unwrap();
+        fs::write(legacy.join("42/auth-state.json"), "blocked").unwrap();
+        let obstruction = root.join("hushcord/42");
+        fs::create_dir_all(root.join("hushcord")).unwrap();
+        fs::write(&obstruction, "keep").unwrap();
+        let (_, _, reason) = startup(root, root, false, |_, _| panic!()).unwrap();
+        assert_eq!(reason, Some(Text::StartupFailed));
+        assert!(startup(root, root, true, |_, _| panic!()).is_err());
+        assert!(Config::load_existing(&config_path(root)).is_err());
+        assert!(!config_path(root).exists());
+        assert_eq!(fs::read(&obstruction).unwrap(), b"keep");
+        fs::remove_file(obstruction).unwrap();
+        let (_, _, reason) = startup(root, root, false, |_, _| panic!()).unwrap();
+        assert_eq!(reason, Some(Text::InvalidConfig));
+        assert_eq!(fs::read(config_path(root)).unwrap(), b"broken = [");
     }
 }

@@ -124,7 +124,7 @@ pub fn show() {
     unsafe {
         let mut h = hwnd();
         if h.is_null() {
-            let config = Config::load(path).unwrap_or_default();
+            let config = Config::load_existing(path).unwrap_or_default();
             let first = if config.discord_rpc.client_id.is_empty() {
                 DETECT
             } else {

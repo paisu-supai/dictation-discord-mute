@@ -126,6 +126,10 @@ impl Config {
         if !path.try_exists()? {
             Self::default().save(path)?;
         }
+        Self::load_existing(path)
+    }
+
+    pub fn load_existing(path: &Path) -> io::Result<Self> {
         let raw: RawConfig =
             toml::from_str(&fs::read_to_string(path)?).map_err(|_| io::ErrorKind::InvalidData)?;
         let mut cfg = Self {
@@ -213,36 +217,82 @@ impl Config {
     }
 
     pub fn save(&self, path: &Path) -> io::Result<()> {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static NEXT: AtomicU64 = AtomicU64::new(0);
         let mut cfg = self.clone();
         cfg.validate()?;
         let text = toml::to_string_pretty(&cfg).map_err(io::Error::other)?;
-        let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
-        fs::create_dir_all(parent)?;
-        let (tmp, mut file) = loop {
-            let n = NEXT.fetch_add(1, Ordering::Relaxed);
-            let tmp = parent.join(format!("config.{}.{n}.tmp", std::process::id()));
-            match fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&tmp)
-            {
-                Ok(file) => break (tmp, file),
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(e),
-            }
-        };
-        let written = file
-            .write_all(text.as_bytes())
-            .and_then(|_| file.sync_all());
-        drop(file);
-        let result = written.and_then(|_| fs::rename(&tmp, path));
-        if result.is_err() {
-            let _ = fs::remove_file(tmp);
-        }
-        result
+        atomic_write(path, true, |file| file.write_all(text.as_bytes()))
     }
+}
+
+fn atomic_write(
+    path: &Path,
+    replace: bool,
+    write: impl FnOnce(&mut fs::File) -> io::Result<()>,
+) -> io::Result<()> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    fs::create_dir_all(parent)?;
+    let (tmp, mut file) = loop {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let tmp = parent.join(format!("hushcord.{}.{n}.tmp", std::process::id()));
+        match fs::File::create_new(&tmp) {
+            Ok(file) => break (tmp, file),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    };
+    let written = write(&mut file).and_then(|_| file.sync_all());
+    drop(file);
+    let result = written.and_then(|_| {
+        if !replace && path.try_exists()? {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        fs::rename(&tmp, path)
+    });
+    if result.is_err() {
+        let _ = fs::remove_file(tmp);
+    }
+    result
+}
+
+fn copy_new(source: &Path, destination: &Path) -> io::Result<()> {
+    let mut input = fs::File::open(source)?;
+    atomic_write(destination, false, |output| {
+        io::copy(&mut input, output).map(|_| ())
+    })
+}
+
+pub fn config_path(roaming: &Path) -> PathBuf {
+    roaming.join(r"hushcord\config.toml")
+}
+
+pub fn migrate_legacy_storage(roaming: &Path, local: &Path) -> io::Result<bool> {
+    const LEGACY: &str = "dictation-discord-mute";
+    let current = config_path(roaming);
+    let legacy = roaming.join(LEGACY).join("config.toml");
+    if current.try_exists()? || !legacy.try_exists()? {
+        return Ok(false);
+    }
+
+    let legacy_local = local.join(LEGACY);
+    if legacy_local.try_exists()? {
+        for entry in fs::read_dir(legacy_local)? {
+            let entry = entry?;
+            let id = entry.file_name();
+            if !id.as_encoded_bytes().iter().all(u8::is_ascii_digit) || !entry.file_type()?.is_dir()
+            {
+                continue;
+            }
+            let source = entry.path().join("auth-state.json");
+            let destination = local.join("hushcord").join(id).join("auth-state.json");
+            if source.try_exists()? && !destination.try_exists()? {
+                copy_new(&source, &destination)?;
+            }
+        }
+    }
+    copy_new(&legacy, &current)?;
+    Ok(true)
 }
 
 #[cfg(test)]

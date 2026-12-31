@@ -1,5 +1,5 @@
 use hushcord::{
-    config::Config,
+    config::{Config, migrate_legacy_storage},
     logging::{Log, Status},
     wincred::Secret,
 };
@@ -184,4 +184,82 @@ fn wasapi_validation() {
         reload(&cfg).unwrap().wasapi.watch_processes,
         ["wispr flow.exe", "other.exe"]
     );
+}
+
+#[test]
+fn legacy_storage_migrates_once_without_restoring_cleared_auth_state() {
+    let dir = tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
+    let roaming = dir.path().join("roaming");
+    let local = dir.path().join("local");
+    let old = local.join("dictation-discord-mute");
+    let config = roaming.join("dictation-discord-mute/config.toml");
+    let current = roaming.join("hushcord/config.toml");
+    let auth = local.join("hushcord/12345/auth-state.json");
+    let input = br#"detector = "soniox_log"
+mode = "rpc"
+unmute_delay_ms = 100
+[discord_rpc]
+client_id = "12345"
+[keybind]
+toggle_mute = "F24"
+[wasapi]
+watch_processes = ["TextInputHost.exe"]
+[soniox]
+log_path = "old.log"
+"#;
+    let blocked = br#"{"refresh_blocked":true}"#;
+    for id in ["12345", "123x", "１２", "678"] {
+        fs::create_dir_all(old.join(id)).unwrap();
+        fs::write(old.join(id).join("auth-state.json"), blocked).unwrap();
+    }
+    fs::write(old.join("app.log"), b"old log").unwrap();
+    assert!(!migrate_legacy_storage(&roaming, &local).unwrap());
+    assert!(!local.join("hushcord").exists());
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fs::write(&config, input).unwrap();
+    assert!(migrate_legacy_storage(&roaming, &local).unwrap());
+    assert_eq!(fs::read(&current).unwrap(), input);
+    assert_eq!(fs::read(&auth).unwrap(), blocked);
+    assert_eq!(
+        fs::read(local.join("hushcord/678/auth-state.json")).unwrap(),
+        blocked
+    );
+    assert_eq!(fs::read_dir(local.join("hushcord")).unwrap().count(), 2);
+    assert!(!local.join("hushcord/app.log").exists());
+    assert_eq!(
+        Config::load(&current).unwrap().wasapi.watch_processes,
+        ["soniox.exe"]
+    );
+    fs::remove_file(&auth).unwrap();
+    assert!(!migrate_legacy_storage(&roaming, &local).unwrap());
+    assert!(!auth.exists());
+    assert_eq!(fs::read(config).unwrap(), input);
+    assert_eq!(fs::read(old.join("app.log")).unwrap(), b"old log");
+    for id in ["12345", "123x", "１２", "678"] {
+        assert_eq!(
+            fs::read(old.join(id).join("auth-state.json")).unwrap(),
+            blocked
+        );
+    }
+}
+
+#[test]
+fn migration_preserves_partial_and_completed_destinations() {
+    let dir = tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
+    let root = dir.path();
+    let legacy = root.join("dictation-discord-mute");
+    let current = root.join("hushcord");
+    for folder in [&legacy, &current] {
+        fs::create_dir_all(folder.join("42")).unwrap();
+    }
+    fs::write(legacy.join("config.toml"), "legacy").unwrap();
+    fs::write(legacy.join("42/auth-state.json"), "old").unwrap();
+    let auth = current.join("42/auth-state.json");
+    fs::write(&auth, "new").unwrap();
+    assert!(migrate_legacy_storage(root, root).unwrap());
+    assert_eq!(fs::read(&auth).unwrap(), b"new");
+    let config = current.join("config.toml");
+    fs::write(&config, "current").unwrap();
+    assert!(!migrate_legacy_storage(root, root).unwrap());
+    assert_eq!(fs::read(config).unwrap(), b"current");
 }
