@@ -10,28 +10,15 @@ HushCord is an independent open-source tool and is not affiliated with Discord I
 
 ## Get started in three steps
 
-1. Download the [Windows x64 ZIP](https://github.com/paisu-supai/hushcord/releases/latest/download/hushcord-windows-x64.zip) and [verify the source and hash](#windows-smartscreen-and-how-to-verify-the-zip).
+1. Download the [Windows x64 ZIP](https://github.com/paisu-supai/hushcord/releases/latest/download/hushcord-windows-x64.zip).
 2. Right-click the ZIP, choose **Extract All** and pick a folder you plan to keep. Start the Discord desktop app, then open `hushcord.exe` in the extracted folder.
 3. Settings opens automatically the first time you run HushCord. Choose your dictation app in [Step 1](#1-choose-your-dictation-app) on the left and enter your Client ID in [Step 2](#2-register-a-personal-discord-application) on the right. Click [Save and connect](#3-connect-to-discord-and-check-the-mute-indicator) at the bottom of the window.
 
 ![Initial setup window](docs/setup-overview.png)
 
-## Windows SmartScreen and how to verify the ZIP
-
-The executable is unsigned, so Windows Defender SmartScreen may show "Windows protected your PC" on first launch. Check the ZIP before running the app, even if you don't see a warning.
-
-1. On the [GitHub release page](https://github.com/paisu-supai/hushcord/releases/latest), check that the repository is `paisu-supai/hushcord`. Under **Assets**, download [SHA256SUMS.txt](https://github.com/paisu-supai/hushcord/releases/latest/download/SHA256SUMS.txt) from the same release as the ZIP.
-2. In File Explorer, open the folder where you saved the ZIP. Type `powershell` in the address bar and press Enter. Run this command in PowerShell.
-
-   ```powershell
-   Get-FileHash .\hushcord-windows-x64.zip -Algorithm SHA256 | Format-List Hash
-   ```
-
-3. Open `SHA256SUMS.txt` in Notepad. Compare the entire `Hash` value from PowerShell with the string to the left of `hushcord-windows-x64.zip`. **If you can't verify the source or confirm that the hashes match, do not run the app.**
-
-Don't run the app inside the ZIP or from Temp. If SmartScreen displays a warning, choose **More info** followed by **Run anyway** only if you've verified the source and the hashes match. Keep Windows security protections enabled.
-
-On Windows 11, Smart App Control may block the unsigned executable when set to **On**. If it does, you'll need to [build from source](#build-and-run-diagnostics). Your Windows settings may also prevent a local build from running.
+The downloaded copy of HushCord is unsigned, so SmartScreen may warn you the first time you open it. Select **More info** → **Run anyway** to start HushCord.
+You can check the ZIP's hash against [SHA256SUMS.txt](https://github.com/paisu-supai/hushcord/releases/latest/download/SHA256SUMS.txt) on the [release page](https://github.com/paisu-supai/hushcord/releases/latest).
+If Smart App Control is enabled on Windows 11, you'll need to [build from source](#build-and-run-diagnostics).
 
 ## First-time setup and testing
 

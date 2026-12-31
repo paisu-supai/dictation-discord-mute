@@ -10,28 +10,15 @@ HushCord は Discord 公式とは無関係の独立したオープンソース�
 
 ## ダウンロードから接続までの3ステップ
 
-1. [Windows x64 版の ZIP](https://github.com/paisu-supai/hushcord/releases/latest/download/hushcord-windows-x64.zip) をダウンロードし、[配布元とハッシュを確認](#windows-の警告smartscreenと安全な確認手順)します。
+1. [Windows x64 版の ZIP](https://github.com/paisu-supai/hushcord/releases/latest/download/hushcord-windows-x64.zip) をダウンロードします。
 2. ZIP を右クリックして「すべて展開」を選び、今後も使うフォルダーに展開します。Discord デスクトップ版を起動してから、展開先の `hushcord.exe` を開きます。
 3. 初めて使うときは設定画面が自動で開きます。左の[ステップ 1](#1-音声入力アプリを選ぶ) で音声入力アプリを選び、右の[ステップ 2](#2-discord-に自分用のアプリを登録する) で Client ID を入力します。最後に画面下部の[「保存して接続」](#3-discord-に接続して動作を確認する)を押します。
 
 ![初回設定画面](docs/setup-overview.png)
 
-## Windows の警告（SmartScreen）と安全な確認手順
-
-実行ファイルに電子署名がないため、初回起動時に Windows Defender SmartScreen が「Windows によって PC が保護されました」と表示することがあります。警告の有無にかかわらず、起動前に次の手順で ZIP を確認してください。
-
-1. [GitHub の配布ページ](https://github.com/paisu-supai/hushcord/releases/latest)で配布元が `paisu-supai/hushcord` であることを確認します。ZIP と同じリリースの「Assets」から [SHA256SUMS.txt](https://github.com/paisu-supai/hushcord/releases/latest/download/SHA256SUMS.txt) をダウンロードします。
-2. エクスプローラーで ZIP の保存先を開き、アドレスバーに `powershell` と入力して Enter キーを押します。開いた PowerShell で次のコマンドを実行します。
-
-   ```powershell
-   Get-FileHash .\hushcord-windows-x64.zip -Algorithm SHA256 | Format-List Hash
-   ```
-
-3. メモ帳で `SHA256SUMS.txt` を開き、`hushcord-windows-x64.zip` の左にある文字列と PowerShell の `Hash` が最後まで一致するか確認します。**配布元やハッシュの一致を確認できない場合は起動しないでください。**
-
-ZIP の中や一時フォルダー（Temp）から直接起動しないでください。SmartScreen の警告が出たら、配布元を確認し、ハッシュが一致した場合だけ「詳細情報」→「実行」を選んでください。Windows の保護機能は無効にしないでください。
-
-Windows 11 で Smart App Control（スマート アプリ コントロール）が「オン」の場合は、未署名の実行ファイルがブロックされることがあります。その場合は[ソースからビルド](#ソースからのビルドと動作確認)する必要があります。ビルドしたファイルも Windows の設定によっては実行できません。
+配布版の HushCord には電子署名がないため、初回起動時に SmartScreen の警告が出ることがあります。「詳細情報」→「実行」を選ぶと起動できます。
+ZIP のハッシュは[リリースページ](https://github.com/paisu-supai/hushcord/releases/latest)の [SHA256SUMS.txt](https://github.com/paisu-supai/hushcord/releases/latest/download/SHA256SUMS.txt) と照合できます。
+Windows 11 で Smart App Control が有効な場合は[ソースからビルド](#ソースからのビルドと動作確認)する必要があります。
 
 ## 初回設定と動作確認
 
