@@ -1,6 +1,6 @@
 # HushCord
 
-[English](README.en.md) · [MIT ライセンス](LICENSE) · [画像付きの手順を GitHub で見る](https://github.com/paisu-supai/hushcord)
+[English](README.en.md) · [デモ動画](https://github.com/paisu-supai/hushcord/blob/main/docs/demo.mp4) · [MIT ライセンス](LICENSE) · [画像付きの手順を GitHub で見る](https://github.com/paisu-supai/hushcord)
 
 Windows 10 / 11 で音声入力を始めると、Discord デスクトップ版で通話中の自分のマイクをミュートします。入力が終わると、このアプリが同じ通話でミュートしたと確認できた場合だけ解除します。先に手動でミュートしていれば、そのままです。入力中に手動で解除すると、次の入力まで自動でミュートしません。
 
@@ -10,11 +10,9 @@ HushCord は Discord 公式とは無関係の独立したオープンソース�
 
 ## ダウンロードから接続までの3ステップ
 
-旧版をお使いの場合は、起動前に[旧版からの移行](#旧版からの移行)をご覧ください。
-
 1. [Windows x64 版の ZIP](https://github.com/paisu-supai/hushcord/releases/latest/download/hushcord-windows-x64.zip) をダウンロードし、[配布元とハッシュを確認](#windows-の警告smartscreenと安全な確認手順)します。
 2. ZIP を右クリックして「すべて展開」を選び、今後も使うフォルダーに展開します。Discord デスクトップ版を起動してから、展開先の `hushcord.exe` を開きます。
-3. 初めて使うときは設定画面が自動で開きます。左の[ステップ 1](#1-音声入力アプリを選ぶ) で音声入力アプリを選び、右の[ステップ 2](#2-discord-に自分用のアプリを登録する) で Client ID を入力して「保存して接続」を押します。
+3. 初めて使うときは設定画面が自動で開きます。左の[ステップ 1](#1-音声入力アプリを選ぶ) で音声入力アプリを選び、右の[ステップ 2](#2-discord-に自分用のアプリを登録する) で Client ID を入力します。最後に画面下部の[「保存して接続」](#3-discord-に接続して動作を確認する)を押します。
 
 ![初回設定画面](docs/setup-overview.png)
 
@@ -35,18 +33,6 @@ ZIP の中や一時フォルダー（Temp）から直接起動しないでくだ
 
 Windows 11 で Smart App Control（スマート アプリ コントロール）が「オン」の場合は、未署名の実行ファイルがブロックされることがあります。その場合は[ソースからビルド](#ソースからのビルドと動作確認)する必要があります。ビルドしたファイルも Windows の設定によっては実行できません。
 
-## 旧版からの移行
-
-`dictation-discord-mute` v0.1〜v0.2 から更新する場合は、旧版を終了してから HushCord を起動してください。設定ファイルを手で編集する必要はありません。
-
-HushCord の初回起動時に `%APPDATA%\hushcord\config.toml` がなければ、旧版の `%APPDATA%\dictation-discord-mute\config.toml` と Client ID ごとの認証状態（`auth-state.json`）を自動でコピーします。旧版のファイルはそのまま残し、移行先にある認証状態も上書きしません。
-
-旧版で `detector = "soniox_log"` を使っていた場合は、設定を読み込むと自動で `soniox.exe` を監視します。以前のログ設定は無視し、設定画面で保存すると HushCord の設定ファイルを新しい形式に書き換えます。
-
-Windows 資格情報に HushCord のリフレッシュトークンがまだない場合は、旧版の `dictation-discord-mute:discord-rpc-refresh-token:v1:<client_id>` を読み取り専用で参照します。次にトークンを保存または更新するときは `hushcord:discord-rpc-refresh-token:v1:<client_id>` に書き込みます。
-
-旧版で自動起動を有効にしていた場合は、HushCord の設定画面で「Windows 起動時に自動起動」にチェックを入れ、「保存して接続」を押してください。二重起動を防ぐため、先に `HushCord` を登録してから旧版の登録 `DictationDiscordMute` を削除します。
-
 ## 初回設定と動作確認
 
 ### 1. 音声入力アプリを選ぶ
@@ -55,15 +41,19 @@ Windows 資格情報に HushCord のリフレッシュトークンがまだな�
 2. いつも使うアプリで音声入力を1回オンにしてからオフにします。
 3. 「確認済み（開始・停止）」と表示された行を選び、「選択を追加」を押します。すでに「監視するアプリ」にあれば追加は不要です。使わないアプリは一覧で選んで「削除」を押します。
 
+マイク検出を使わずに登録するには、画面左下の「監視するアプリ」の下にある `TextInputHost.exe`、`soniox.exe`、`Wispr Flow.exe`、`AquaVoice.exe` のいずれかのボタンを押します。「実行ファイル名」欄に名前を入力して「追加」を押すこともできます。
+
 ### 2. Discord に自分用のアプリを登録する
 
 設定画面の右側にある「ステップ 2. Discord とつなぐ」に必要なのは、自分用のアプリの Client ID です。Discord デスクトップ版を操作する[ローカル RPC](https://docs.discord.com/developers/topics/rpc#restrictions) を未審査のアプリで使えるのは所有者本人と最大50人のテスターに限られるため、利用者ごとに自分用のアプリを作ります。
 
 ![Discord 開発者ポータルでのアプリ登録手順](docs/discord-portal-guide.png)
 
-1. 設定画面で「Discord 開発者ポータルを開く」を押し、[ポータル](https://discord.com/developers/applications)に自分の Discord アカウントでログインします。
-2. 右上の「新しいアプリケーション」（New Application）を押し、`my-hushcord` など好きな名前を入力して「作成」（Create）を押します。名前に `Discord` を含めると作成時にエラーになります。
-3. 左メニューの「OAuth2」を開き、「公開クライアント」（Public Client）をオンにして「変更を保存」（Save Changes）を押します。
+設定画面の「Discord 開発者ポータルを開く」を押し、[Discord 開発者ポータル](https://discord.com/developers/applications)に自分の Discord アカウントでログインします。画像の①〜⑤の順に進めます。
+
+1. 右上の「新しいアプリケーション」（New Application）を押し、`my-hushcord` など好きな名前を入力して「作成」（Create）を押します。名前に `Discord` を含めると作成時にエラーになります。
+2. 左メニューの「OAuth2」を開きます。
+3. 「公開クライアント」（Public Client）をオンにして画面下部の「変更を保存」（Save Changes）を押します。
 4. 「リダイレクト」（Redirects）で「他を追加」（Add Redirect）を押します。設定画面の「https://127.0.0.1 をコピー」を押し、ポータルの入力欄に `https://127.0.0.1` を貼り付けて「変更を保存」（Save Changes）を押します。
 5. 「OAuth2」画面上部の「クライアント情報」（Client Information）から「クライアントID」（Client ID）をコピーし、設定画面の「Client ID（Application ID）」欄に貼り付けます。「一般情報」（General Information）の「Application ID」と同じ数字です。
 
@@ -81,7 +71,7 @@ Windows 資格情報に HushCord のリフレッシュトークンがまだな�
 
 ## 検出とミュートの設定
 
-Windows 音声入力、Soniox、Wispr Flow、AquaVoice、Claude、ChatGPT など、複数の音声入力アプリをまとめて監視できます。アプリごとに[ステップ 1](#1-音声入力アプリを選ぶ) の手順で「監視するアプリ」に追加してください。
+Windows 音声入力、Soniox、Wispr Flow、AquaVoice、Claude、Codex、Antigravity など、複数の音声入力アプリをまとめて監視できます。アプリごとに[ステップ 1](#1-音声入力アプリを選ぶ) の手順で「監視するアプリ」に追加してください。
 
 このアプリは WASAPI で有効な録音デバイスをすべて監視し、実行ファイル名ごとにマイクの使用を検知します。同じ実行ファイルを使う場合は音声入力とほかの用途を区別できません。たとえば、Soniox の別の機能やブラウザーの別のタブでマイクを使ったときにも Discord がミュートされることがあります。`svchost.exe` を登録すると、別のサービスがマイクを使ったときにも反応します。
 
@@ -132,7 +122,7 @@ NVIDIA Broadcast や OBS、常時録音するアプリなどがマイクを開�
 1. 自動起動を有効にした場合は設定画面で「Windows 起動時に自動起動」のチェックを外し、「保存して接続」を押します。
 2. タスクトレイのメニューで「終了」を選び、展開したフォルダーを削除します。
 3. 設定も消す場合は `%APPDATA%\hushcord\config.toml` を削除します。診断用の `app.log` と認証処理の状態は `%LOCALAPPDATA%\hushcord\` にあります。不要ならこのフォルダーも削除します。
-4. リフレッシュトークンを消すには Windows 資格情報マネージャーの「Windows 資格情報」で、使用した ID ごとに `hushcord:discord-rpc-refresh-token:v1:<client_id>` を削除します。旧版の資格情報も不要なら `dictation-discord-mute:discord-rpc-refresh-token:v1:<client_id>` も削除できます。
+4. リフレッシュトークンを消すには Windows 資格情報マネージャーの「Windows 資格情報」で、使用した ID ごとに `hushcord:discord-rpc-refresh-token:v1:<client_id>` を削除します。
 
 ## 開発者向け
 

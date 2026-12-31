@@ -1,6 +1,6 @@
 # HushCord
 
-[日本語](README.md) · [MIT license](LICENSE) · [View with images on GitHub](https://github.com/paisu-supai/hushcord/blob/main/README.en.md)
+[日本語](README.md) · [Demo video](https://github.com/paisu-supai/hushcord/blob/main/docs/demo.mp4) · [MIT license](LICENSE) · [View with images on GitHub](https://github.com/paisu-supai/hushcord/blob/main/README.en.md)
 
 On Windows 10 and 11, this tray app mutes your microphone in a Discord desktop call when you start dictating. It only unmutes if it can confirm that it muted you in the same call. An existing manual mute stays in place. If you unmute by hand during dictation, the app waits for the next recording before muting again.
 
@@ -10,11 +10,9 @@ HushCord is an independent open-source tool and is not affiliated with Discord I
 
 ## Get started in three steps
 
-If you're [upgrading from an earlier version](#upgrading-from-an-earlier-version), read the migration instructions before starting HushCord.
-
 1. Download the [Windows x64 ZIP](https://github.com/paisu-supai/hushcord/releases/latest/download/hushcord-windows-x64.zip) and [verify the source and hash](#windows-smartscreen-and-how-to-verify-the-zip).
 2. Right-click the ZIP, choose **Extract All** and pick a folder you plan to keep. Start the Discord desktop app, then open `hushcord.exe` in the extracted folder.
-3. For a new installation, Settings opens automatically. Choose your dictation app in [Step 1](#1-choose-your-dictation-app) on the left, enter your Client ID in [Step 2](#2-register-a-personal-discord-application) on the right and click **Save and connect**.
+3. Settings opens automatically the first time you run HushCord. Choose your dictation app in [Step 1](#1-choose-your-dictation-app) on the left and enter your Client ID in [Step 2](#2-register-a-personal-discord-application) on the right. Click [Save and connect](#3-connect-to-discord-and-check-the-mute-indicator) at the bottom of the window.
 
 ![Initial setup window](docs/setup-overview.png)
 
@@ -35,18 +33,6 @@ Don't run the app inside the ZIP or from Temp. If SmartScreen displays a warning
 
 On Windows 11, Smart App Control may block the unsigned executable when set to **On**. If it does, you'll need to [build from source](#build-and-run-diagnostics). Your Windows settings may also prevent a local build from running.
 
-## Upgrading from an earlier version
-
-If you're upgrading from `dictation-discord-mute` v0.1 or v0.2, exit the old app before starting HushCord. You don't need to edit the configuration by hand.
-
-On first launch, if `%APPDATA%\hushcord\config.toml` doesn't exist, HushCord automatically copies `%APPDATA%\dictation-discord-mute\config.toml` and the authentication state (`auth-state.json`) for each Client ID. It leaves the original files intact and skips any authentication files already in the new location.
-
-If you used `detector = "soniox_log"`, HushCord automatically monitors `soniox.exe` when it loads your settings. It ignores the old log settings and writes the new format to HushCord's configuration file when you save in Settings.
-
-If Windows Credential Manager has no HushCord refresh token for your Client ID, HushCord reads `dictation-discord-mute:discord-rpc-refresh-token:v1:<client_id>` without changing it. The next time HushCord saves or refreshes the token, it writes to `hushcord:discord-rpc-refresh-token:v1:<client_id>`.
-
-If the old app started with Windows, check **Start with Windows** in HushCord's Settings and click **Save and connect**. HushCord registers `HushCord` first, then removes the old `DictationDiscordMute` entry so Windows won't start both apps.
-
 ## First-time setup and testing
 
 ### 1. Choose your dictation app
@@ -55,15 +41,19 @@ If the old app started with Windows, check **Start with Windows** in HushCord's 
 2. Start and stop dictation once in the app you normally use.
 3. Select the row marked **Confirmed** and click **Add selected**. Skip this step if the app is already under **Apps to monitor**. Select any app you don't want to monitor and click **Remove**.
 
+To skip mic detection, click a preset button below **Apps to monitor** in the lower left (`TextInputHost.exe`, `soniox.exe`, `Wispr Flow.exe` or `AquaVoice.exe`). You can also enter the executable name in the field below the presets and click **Add**.
+
 ### 2. Register a personal Discord application
 
 You'll need a Client ID for **Step 2. Connect to Discord** on the right side of Settings. HushCord uses local RPC to control the Discord desktop app. Register your own application because Discord limits [local RPC access](https://docs.discord.com/developers/topics/rpc#restrictions) for unapproved apps to the owner and up to 50 testers.
 
 ![Discord Developer Portal setup guide](docs/discord-portal-guide.png)
 
-1. In Settings, click **Open Discord Developer Portal** and sign in to the [portal](https://discord.com/developers/applications) with your Discord account.
-2. Click **New Application** (新しいアプリケーション) in the upper right. Enter a name such as `my-hushcord` and click **Create** (作成). Discord rejects names containing `Discord`.
-3. Select **OAuth2** in the left menu. Turn on **Public Client** (公開クライアント) and click **Save Changes** (変更を保存).
+In Settings, click **Open Discord Developer Portal** and sign in to the [Discord Developer Portal](https://discord.com/developers/applications) with your Discord account. Follow steps ①–⑤ in the image.
+
+1. Click **New Application** (新しいアプリケーション) in the upper right. Enter a name such as `my-hushcord` and click **Create** (作成). Discord rejects names containing `Discord`.
+2. Select **OAuth2** in the left menu.
+3. Turn on **Public Client** (公開クライアント) and click **Save Changes** (変更を保存) at the bottom of the page.
 4. Under **Redirects** (リダイレクト), click **Add Redirect** (他を追加). In Settings, click **Copy https://127.0.0.1**. Paste `https://127.0.0.1` into the new field in the portal and click **Save Changes** (変更を保存).
 5. Under **Client Information** (クライアント情報) at the top of the **OAuth2** page, copy the **Client ID** (クライアントID). Paste it into **Client ID (Application ID)** in Settings. It's the same number as **Application ID** under **General Information** (一般情報).
 
@@ -79,7 +69,7 @@ Closing Settings leaves the tray app running. Double-click the tray icon or righ
 
 ## Detection and mute controls
 
-You can monitor several dictation apps at once, including Windows voice typing, Soniox, Wispr Flow, AquaVoice, Claude and ChatGPT. Repeat [Step 1](#1-choose-your-dictation-app) for each app you want to add to **Apps to monitor**.
+You can monitor several dictation apps at once, including Windows voice typing, Soniox, Wispr Flow, AquaVoice, Claude, Codex and Antigravity. Repeat [Step 1](#1-choose-your-dictation-app) for each app you want to add to **Apps to monitor**.
 
 The app uses WASAPI to monitor all active capture devices and detects microphone use by executable name. It can't distinguish dictation from other uses of the microphone within the same executable. For example, another Soniox feature or another browser tab can trigger a mute. If you monitor `svchost.exe`, another service can also trigger a mute when it uses the microphone.
 
@@ -128,7 +118,7 @@ If the app can't load a corrupted `config.toml`, clicking **Save and connect** b
 1. If enabled, uncheck **Start with Windows** in Settings and click **Save and connect**.
 2. Choose **Exit** from the tray menu and delete the extracted folder.
 3. To remove settings, delete `%APPDATA%\hushcord\config.toml`. To remove `app.log` and authentication state, delete `%LOCALAPPDATA%\hushcord\`.
-4. To remove refresh tokens, open Windows Credentials in Windows Credential Manager and remove `hushcord:discord-rpc-refresh-token:v1:<client_id>` for each ID you used. If you no longer need the old credentials, you can also remove `dictation-discord-mute:discord-rpc-refresh-token:v1:<client_id>`.
+4. To remove refresh tokens, open Windows Credentials in Windows Credential Manager and remove `hushcord:discord-rpc-refresh-token:v1:<client_id>` for each ID you used.
 
 ## For developers
 
