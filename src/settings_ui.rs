@@ -186,6 +186,10 @@ fn create(config: Config, startup_status: AutostartStatus) -> HWND {
 unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         if msg == WM_NCCREATE {
+            let ok = DefWindowProcW(h, msg, wp, lp);
+            if ok == 0 {
+                return 0;
+            }
             let params = &*(lp as *const CREATESTRUCTW);
             let slot = &mut *params.lpCreateParams.cast::<Option<Box<SettingsState>>>();
             let Some(mut state) = slot.take() else {
@@ -199,7 +203,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 return 0;
             }
             WINDOW.set(h);
-            return 1;
+            return ok;
         }
         if msg == WM_NCDESTROY {
             let ptr = SetWindowLongPtrW(h, GWLP_USERDATA, 0) as *mut SettingsState;
@@ -1166,6 +1170,22 @@ mod tests {
                     return order;
                 }
             }
+        }
+    }
+
+    #[test]
+    fn window_retains_localized_title() {
+        for (client_id, title) in [("", Text::Setup), ("123", Text::Settings)] {
+            let mut cfg = defaults();
+            cfg.discord_rpc.client_id = client_id.into();
+            let ui = window(cfg);
+            let mut buf = [0; 128];
+            let len = unsafe { GetWindowTextW(ui.h, buf.as_mut_ptr(), buf.len() as i32) };
+            close();
+            assert_eq!(
+                String::from_utf16(&buf[..len as usize]).unwrap(),
+                format!("HushCord  |  {}", system_lang().text(title))
+            );
         }
     }
 
