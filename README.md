@@ -1,6 +1,6 @@
 # HushCord
 
-[English](README.en.md) · [デモ動画](https://github.com/paisu-supai/hushcord/blob/main/docs/demo.mp4) · [MIT ライセンス](LICENSE) · [画像付きの手順を GitHub で見る](https://github.com/paisu-supai/hushcord)
+**日本語** | [English](README.en.md) · [デモ動画](https://github.com/paisu-supai/hushcord/blob/main/docs/demo.mp4) · [MIT ライセンス](LICENSE) · [画像付きの手順を GitHub で見る](https://github.com/paisu-supai/hushcord)
 
 Windows 10 / 11 で音声入力を始めると、Discord デスクトップ版で通話中の自分のマイクをミュートします。入力が終わると、このアプリが同じ通話でミュートしたと確認できた場合だけ解除します。先に手動でミュートしていれば、そのままです。入力中に手動で解除すると、次の入力まで自動でミュートしません。
 

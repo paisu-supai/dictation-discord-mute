@@ -1,6 +1,6 @@
 # HushCord
 
-[日本語](README.md) · [Demo video](https://github.com/paisu-supai/hushcord/blob/main/docs/demo.mp4) · [MIT license](LICENSE) · [View with images on GitHub](https://github.com/paisu-supai/hushcord/blob/main/README.en.md)
+[日本語](README.md) | **English** · [Demo video](https://github.com/paisu-supai/hushcord/blob/main/docs/demo.mp4) · [MIT license](LICENSE) · [View with images on GitHub](https://github.com/paisu-supai/hushcord/blob/main/README.en.md)
 
 On Windows 10 and 11, this tray app mutes your microphone in a Discord desktop call when you start dictating. It only unmutes if it can confirm that it muted you in the same call. An existing manual mute stays in place. If you unmute by hand during dictation, the app waits for the next recording before muting again.
 
